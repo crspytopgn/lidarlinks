@@ -3503,6 +3503,8 @@ func _finish_hole(add_stats := true) -> void:
 		st.putts += p.putts
 		st.holes += 1
 	state = State.HOLE_DONE
+	if broadcast and not _replaying and hole != null:
+		camera.hole_out_view(hole.pin, hole.pin - shot_from)
 	if _tournament != null:
 		var done := card.holes_played()
 		_update_tournament_board(done - 1, done)
@@ -5477,6 +5479,8 @@ func _stop_replay() -> void:
 	_place_ball(shot.rest)
 	_draw_trail(shot.points.size() - 1, shot.rest)
 	result_timer = RESULT_PAUSE
+	if broadcast and (state == State.HOLE_DONE or state == State.ROUND_DONE):
+		camera.hole_out_view(hole.pin, hole.pin - shot_from)
 
 
 ## Where the green-side inset camera points: at the ball, but like a TV
