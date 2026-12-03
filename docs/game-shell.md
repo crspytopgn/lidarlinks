@@ -327,6 +327,13 @@ no lost balls, and out of bounds is known at once, so there are no
 provisional balls. The rules are `olcore/rules.cpp`, ported to
 `game/scripts/rules/drop_rules.gd`.
 
+The grandstands round some greens (our addition, not Links 2003's) are
+temporary immovable obstructions with automatic free relief
+(`Gallery.stand_relief`): a ball on, under or against a stand is placed
+clear of it, and a ball within 40 m of a stand that blocks the view of the
+flag is moved round the hole, at the same distance, to the nearest spot
+with a clear view (the tour's line-of-sight local rule).
+
 ## Menus and game modes
 
 Once the game files are ready, the boot screen is the main menu: **Play a

@@ -1468,6 +1468,11 @@ func _process(delta: float) -> void:
 	var shot_over := state == State.SHOT_RESULT or state == State.HOLE_DONE or state == State.ROUND_DONE \
 		or (state == State.FLIGHT and shot_time > METER_LINGER_S)
 	hud.meter.visible = state != State.DROP and state != State.DRIVE and not (shot_over and practice == null and not round_setup.practice)
+	if shot_over and practice == null and not round_setup.practice and hud.mouse_swing.club != null \
+			and not hud.mouse_swing.is_swinging():
+		# The mouse meter's stroke reading goes with the three-click meter:
+		# it stayed up in the corner of every camera until the next aim.
+		hud.mouse_swing.reset()
 	_update_mouse_meter(paused)
 	hud.swing_button.visible = hud.touch_pad.visible and state == State.AIM and not _replaying \
 		and not hud.hand_over.visible and not paused and shooter < opponents.size() and opponents[shooter] == null and not _is_remote()
@@ -1902,6 +1907,12 @@ func aim_at(spot: Vector3) -> void:
 func _fold_hints() -> void:
 	if hud != null and hud.is_node_ready():
 		hud.fold_hints(graphics.broadcast() and (hole_index > 0 or strokes > 0) and not _show_controls)
+
+
+## The hole's score name as said on screen: "Birdie!" under par, a plain
+## "Bogey." over it ("Double bogey!" read as a celebration).
+static func score_title(title: String, strokes: int, par: int) -> String:
+	return title + ("!" if strokes < par else ".")
 
 
 ## Settings > Captions: the golfer's spoken line.
@@ -2642,6 +2653,12 @@ func _prepare_shot(snap_camera: bool) -> void:
 	aim_deg = rad_to_deg(atan2(target.x - ball_at.x, target.z - ball_at.z))
 	hud.meter.reset()
 	hud.mouse_swing.reset()
+	if broadcast and hud.overlay != null:
+		# The last shot's card (6 s) sat on through the next aim, over the
+		# green read panel on every putt and pushing the mouse meter over to
+		# the left of the golfer: it has had the result pause, and slides
+		# away as the player steps up (I keeps it).
+		hud.overlay.end_shot_card()
 	hud.hint.text = _aim_hint()
 	if hole.terrain.free_drop_at(ball_at.x, ball_at.z):
 		hud.hint.text += HINT_FREE_DROP
@@ -3437,7 +3454,7 @@ func _hole_out(picked_up: bool) -> void:
 		_finish_hole()
 		return
 	_update_markers()
-	hud.show_message("%s: %s!   %d on the par %d." % [_side_name(current), title, strokes, hole.par])
+	hud.show_message("%s: %s   %d on the par %d." % [_side_name(current), score_title(title, strokes, hole.par), strokes, hole.par])
 	hud.hint.text = HINT_WAIT
 	state = State.SHOT_RESULT
 	result_timer = RESULT_PAUSE
@@ -3492,7 +3509,7 @@ func _finish_hole(add_stats := true) -> void:
 	if players.size() == 1:
 		var p := players[0]
 		var title := "Picked up" if p.picked_up else Scorecard.score_name(p.strokes, hole.par)
-		hud.show_message("%s!   %d on the par %d.   Round: %s" % [title, p.strokes, hole.par, Scorecard.format_to_par(card.to_par())])
+		hud.show_message("%s   %d on the par %d.   Round: %s" % [score_title(title, p.strokes, hole.par), p.strokes, hole.par, Scorecard.format_to_par(card.to_par())])
 	else:
 		var parts: Array[String] = []
 		for i in players.size():
@@ -5362,7 +5379,8 @@ func _report_shot() -> void:
 	if shot.outcome == ShotResult.Outcome.HOLED:
 		to_pin = 0.0
 	hud.overlay.show_pip(false)
-	var line: Array = Commentary.pick(shot, surface, putting, to_pin, _shot_from_pin, _commentary_rng)
+	var past := Vector2(shot.rest.x - hole.pin.x, shot.rest.z - hole.pin.z).dot(Vector2(hole.pin.x - shot_from.x, hole.pin.z - shot_from.z)) > 0.0
+	var line: Array = Commentary.pick(shot, surface, putting, to_pin, _shot_from_pin, _commentary_rng, past, Commentary.lipped(shot, hole.pin))
 	_caption_crowd(line[1])
 	if gallery != null and is_instance_valid(gallery):
 		gallery.react(line[1])

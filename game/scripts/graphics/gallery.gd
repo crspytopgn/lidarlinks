@@ -1246,7 +1246,78 @@ static func _stand_clear(hole: HoleData, front: Vector3, facing: Vector3, width 
 ## a ball at rest on, under or against one is dropped, clear of it on the
 ## side nearest the ball and no nearer the hole where that can be, or
 ## Vector3.INF when the ball is clear of every stand.
+##
+## A stand in the line of sight to the hole gives relief too (the tour's
+## local rule for temporary immovable obstructions): a ball that ran on
+## past the green and came to rest a few metres behind a stand had its
+## whole aim view filled by the stand's green back wall, with no way to
+## see or play at the flag. It is moved round the hole, at the same
+## distance, to the nearest spot with a clear view of the flag.
 func stand_relief(ball: Vector3, pin: Vector3) -> Vector3:
+	var near := _contact_relief(ball, pin)
+	var sight := _sight_relief(near if near != Vector3.INF else ball, pin)
+	return sight if sight != Vector3.INF else near
+
+
+## Line-of-sight relief applies within this distance of a stand.
+const STAND_SIGHT_REACH := 40.0
+## Searched round the hole in steps this long, up to this far each way.
+const STAND_SIGHT_STEP := 0.5
+const STAND_SIGHT_MAX := 60.0
+const EYE_HEIGHT := 1.5
+
+
+## Whether the flag can be seen from `p` past every grandstand.
+func stand_sight_clear(p: Vector3, pin: Vector3) -> bool:
+	if camera_blockers == null or _stands.is_empty():
+		return true
+	return camera_blockers.segment_hit(p + Vector3.UP * EYE_HEIGHT, pin + Vector3.UP * EYE_HEIGHT).is_empty()
+
+
+func _sight_relief(ball: Vector3, pin: Vector3) -> Vector3:
+	if _terrain == null or stand_sight_clear(ball, pin):
+		return Vector3.INF
+	var close := false
+	for st: Array in _stands:
+		if Vector2(ball.x - (st[0] as Vector3).x, ball.z - (st[0] as Vector3).z).length() < STAND_SIGHT_REACH + float(st[2]):
+			close = true
+	if not close:
+		return Vector3.INF
+	var r := Vector2(ball.x - pin.x, ball.z - pin.z).length()
+	if r < 1.0:
+		return Vector3.INF
+	var base := atan2(ball.z - pin.z, ball.x - pin.x)
+	var step := STAND_SIGHT_STEP / r
+	var extra := int(ceil(STAND_RELIEF_CLEAR * 2.0 / STAND_SIGHT_STEP))
+	for k in range(1, int(STAND_SIGHT_MAX / STAND_SIGHT_STEP) + 1):
+		for sgn: float in [1.0, -1.0]:
+			var q := _arc_spot(pin, r, base + sgn * k * step)
+			if not _droppable_spot(q, pin):
+				continue
+			# Clear, then a little further on for room to swing and see.
+			var q2 := _arc_spot(pin, r, base + sgn * (k + extra) * step)
+			if _droppable_spot(q2, pin):
+				return q2
+			return q
+	return Vector3.INF
+
+
+func _arc_spot(pin: Vector3, r: float, a: float) -> Vector3:
+	var x := pin.x + cos(a) * r
+	var z := pin.z + sin(a) * r
+	return Vector3(x, _terrain.height_at(x, z), z)
+
+
+func _droppable_spot(q: Vector3, pin: Vector3) -> bool:
+	var surf := _terrain.surface_at(q.x, q.z)
+	if surf == Surface.Type.WATER or surf == Surface.Type.OUT_OF_BOUNDS or surf == Surface.Type.GREEN:
+		return false
+	return stand_sight_clear(q, pin) and _contact_relief(q, pin) == Vector3.INF
+
+
+## Relief from a stand the ball is on, under or against (within
+## STAND_RELIEF_REACH), or Vector3.INF.
+func _contact_relief(ball: Vector3, pin: Vector3) -> Vector3:
 	for st: Array in _stands:
 		var front: Vector3 = st[0]
 		var facing: Vector3 = st[1]

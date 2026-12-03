@@ -337,11 +337,15 @@ func _draw() -> void:
 		var my: float = y_of.call(mark)
 		draw_circle(Vector2(r.position.x - 12, my), 5.0, Color(0.95, 0.15, 0.12))
 		draw_line(Vector2(r.position.x - 6, my), Vector2(r.end.x, my), Color(0.95, 0.15, 0.12, 0.8), 2.0)
-	var font := ThemeDB.fallback_font
+	# The reading over the meter, centred on it in the HUD's own type as the
+	# idle label is: the engine's fallback font, set from the meter's left
+	# edge, stuck out over the wind pill beside it.
+	var font := GlassTheme.font(600)
 	var text := _result if not _result.is_empty() else "%d%%" % roundi(club.backswing_percent())
-	var at := Vector2(r.position.x - 4, r.position.y - 12)
-	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0, 0, 0, 0.8))
-	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+	var tw := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	var at := Vector2(r.get_center().x - tw * 0.5, r.position.y - 10)
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
 
 
 ## The meter before the button goes down: the track, the ball line and the

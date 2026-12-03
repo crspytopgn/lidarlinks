@@ -171,6 +171,14 @@ func hide_shot_card() -> void:
 	_card_t = -1.0
 
 
+## Slides the shot card away now (not at once), unless I pinned the detail.
+func end_shot_card() -> void:
+	if detail_pinned:
+		return
+	if _card_t >= 0.0 and _card_t < SHOT_CARD_S - HOLE_CARD_FADE:
+		_card_t = SHOT_CARD_S - HOLE_CARD_FADE
+
+
 func hide_lower_third() -> void:
 	_lower_t = -1.0
 
