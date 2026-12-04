@@ -78,6 +78,13 @@ func set_bag(_bag: Node3D) -> void:
 	pass
 
 
+## Called when the rig is shown again at a new spot (after being hidden for
+## the ball's flight): its pose jumps straight to the clip it is playing
+## rather than blending out of the pose it was hidden in.
+func snap_pose() -> void:
+	pass
+
+
 ## True while the golfer is still taking the club from the bag or walking
 ## from it: the computer golfers wait for it before their routine.
 func busy() -> bool:

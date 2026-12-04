@@ -5089,6 +5089,7 @@ func _place_golfer() -> void:
 	var left := Vector3.UP.cross(dir)
 	golfer.basis = Basis.looking_at(-left, Vector3.UP)
 	golfer.position = ball_at + left * 0.75
+	var was_hidden := not golfer.visible
 	golfer.visible = true
 	# Players wriggle their feet into the sand to take a bunker stance.
 	var in_sand := hole.terrain.surface_at(ball_at.x, ball_at.z) == Surface.Type.SAND
@@ -5104,6 +5105,8 @@ func _place_golfer() -> void:
 	if golfer is FreeGolfer:
 		(golfer as FreeGolfer).walk_in = not graphics.quick_pace
 	golfer.play(&"address")
+	if was_hidden:
+		golfer.snap_pose()
 
 
 ## The stand bag for this quality (the light one on Low and the Web), or

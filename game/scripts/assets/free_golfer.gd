@@ -752,6 +752,11 @@ func play(animation: StringName) -> void:
 		if new_ball and walk_in and is_inside_tree() and _player.has_animation(&"walk"):
 			_walk_in(clip)
 			return
+		if new_ball and _player.has_animation(clip):
+			# Set down at a new ball: straight into the address, posed now.
+			_play(clip, 0.0)
+			snap_pose()
+			return
 	if _player.has_animation(clip):
 		_play(clip, BLEND_TIME)
 
@@ -896,7 +901,9 @@ func _play(clip: StringName, blend: float, speed := 0.0) -> void:
 		_player.play(clip, blend, _speed)
 	var anim := _player.get_animation(clip)
 	if anim and anim.loop_mode != Animation.LOOP_NONE and clip != &"walk":
-		_player.seek(_rng.randf() * anim.length, false)
+		# (update now: seeking without it left the skeleton in the last
+		# clip's pose for the next frame or two)
+		_player.seek(_rng.randf() * anim.length, true)
 	if _hands:
 		_hands.follow(clip, blend)
 
@@ -926,6 +933,24 @@ func set_teed(teed: bool, lift := 0.0) -> void:
 
 func strikes() -> bool:
 	return true
+
+
+## Hidden through the flight, he stood in his last reaction's pose; shown
+## at the next ball, the address clip blended out of it (BLEND_TIME), and
+## the skeleton was only posed again on the next frame, so for a moment he
+## stood twisted at the new ball. Cut the blend and pose him now.
+func snap_pose() -> void:
+	if _player == null or _skeleton == null:
+		return
+	var clip := _player.current_animation
+	if clip != &"" and _player.is_playing():
+		var at := _player.current_animation_position
+		var speed := _player.get_playing_speed()
+		_player.stop(true)
+		_player.play(clip, 0.0, speed / maxf(_player.speed_scale, 1e-3))
+		_player.seek(at, true)
+		_player.advance(0.0)
+	_skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
 
 
 ## `clip` or one of its alternatives (clip_2, clip_3), at random.
