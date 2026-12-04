@@ -274,6 +274,10 @@ func _test_geo_raster() -> void:
 	var gappy := GeoRaster.from_bil(PackedFloat32Array([1, 2, -99999, 4]).to_byte_array(), 2, 2, [0.0, 0.0, 1.0, 1.0])
 	check(is_nan(gappy.sample(0.5, 0.5)) and is_equal_approx(gappy.valid_fraction(), 0.75), "no-data pixels read as NAN")
 	check(GeoRaster.from_tiff(PackedByteArray([1, 2, 3])) == null, "junk isn't a GeoTIFF")
+	# A sparse tiled file (Kartverket leaves the sea out): the empty tile
+	# is no data, the rest reads.
+	var sparse := GeoRaster.from_tiff(_sparse_tiff())
+	check(sparse != null and sparse.width == 4 and sparse.data[0] == 1.0 and sparse.data[15] == 4.0 and is_nan(sparse.data[2]) and is_nan(sparse.data[7]), "a sparse GeoTIFF's empty tile is no data: %s" % (sparse.data if sparse else "null"))
 
 
 func _test_holes_from_features() -> void:
@@ -745,6 +749,57 @@ static func _tiff(v: PackedFloat32Array, w: int, h: int, be: bool, packed: bool,
 	return b
 
 
+## A 4 x 4 little-endian float GeoTIFF in 2 x 2 tiles, its top right tile
+## left out (offset and size 0), the others holding 1, 3 and 4.
+static func _sparse_tiff() -> PackedByteArray:
+	var tiles: Array[PackedByteArray] = []
+	for v in [1.0, 0.0, 3.0, 4.0]:
+		tiles.append(PackedFloat32Array([v, v, v, v]).to_byte_array())
+	var entries := [[256, 3, 1, 4], [257, 3, 1, 4], [258, 3, 1, 32], [259, 3, 1, 1], [277, 3, 1, 1],
+		[322, 3, 1, 2], [323, 3, 1, 2], [324, 4, 4, 0], [325, 4, 4, 0], [339, 3, 1, 3],
+		[33550, 12, 3, 0], [33922, 12, 6, 0]]
+	var ifd_end := 8 + 2 + entries.size() * 12 + 4
+	var offs_at := ifd_end
+	var counts_at := offs_at + 16
+	var scale_at := counts_at + 16
+	var tie_at := scale_at + 24
+	var data_at := tie_at + 48
+	var offs := PackedByteArray()
+	var counts := PackedByteArray()
+	var data := PackedByteArray()
+	for k in 4:
+		var empty := k == 1
+		offs.append_array(_be_or_le(0 if empty else data_at + data.size(), 4, false))
+		counts.append_array(_be_or_le(0 if empty else 16, 4, false))
+		if not empty:
+			data.append_array(tiles[k])
+	var b := PackedByteArray([0x49, 0x49])
+	b.append_array(_be_or_le(42, 2, false))
+	b.append_array(_be_or_le(8, 4, false))
+	b.append_array(_be_or_le(entries.size(), 2, false))
+	for e: Array in entries:
+		b.append_array(_be_or_le(e[0], 2, false))
+		b.append_array(_be_or_le(e[1], 2, false))
+		b.append_array(_be_or_le(e[2], 4, false))
+		var at := {324: offs_at, 325: counts_at, 33550: scale_at, 33922: tie_at}
+		if at.has(e[0]):
+			b.append_array(_be_or_le(at[e[0]], 4, false))
+		elif e[1] == 3:
+			b.append_array(_be_or_le(e[3], 2, false) + PackedByteArray([0, 0]))
+		else:
+			b.append_array(_be_or_le(e[3], 4, false))
+	b.append_array(PackedByteArray([0, 0, 0, 0]))
+	b.append_array(offs)
+	b.append_array(counts)
+	for d: float in [0.001, 0.001, 0.0, 0.0, 0.0, 0.0, -1.0, 51.0, 0.0]:
+		var x := PackedByteArray()
+		x.resize(8)
+		x.encode_double(0, d)
+		b.append_array(x)
+	b.append_array(data)
+	return b
+
+
 static func _be_or_le(v: int, size: int, be: bool) -> PackedByteArray:
 	var out := PackedByteArray()
 	for k in size:
@@ -923,6 +978,26 @@ func _test_guesser() -> void:
 			kept += 1
 	check(kept == added.size(), "the guessed mark is saved")
 	check(CourseGuesser.fill(c, 7).is_empty(), "a hole with everything gets nothing more")
+	# A par 3 gets a mown approach in front of its green, short of the
+	# tee; one with a pond in front keeps its carry.
+	var p3 := DesignedCourse.blank(Vector2(600, 600))
+	var h3 := DesignedHole.new()
+	h3.tees = PackedVector2Array([Vector2(0, -80)])
+	h3.pin = Vector2(0, 80)
+	h3.par = 3
+	p3.holes.append(h3)
+	var ap: CourseShape = null
+	for s in CourseGuesser.fill(p3, 3):
+		if s.surface == Surface.Type.FAIRWAY:
+			ap = s
+	check(ap != null and ap.contains(Vector2(0, 55)) and not ap.contains(Vector2(0, -20)) and ap.bounds().size.x < 30.0, "a par 3 gets an approach in front of the green")
+	var w3 := DesignedCourse.blank(Vector2(600, 600))
+	w3.holes.append(h3)
+	w3.shapes.append(CourseShape.oval(Surface.Type.WATER, Vector2(0, 45), Vector2(30, 20)))
+	var wet := false
+	for s in CourseGuesser.fill(w3, 3):
+		wet = wet or s.surface == Surface.Type.FAIRWAY
+	check(not wet, "no approach over a pond in front of a par 3's green")
 
 
 static func _ring_area_of(ring: PackedVector2Array) -> float:
@@ -1715,9 +1790,15 @@ func _test_search_ranking() -> void:
 	check(RealCourseBuilder.display_name({"name": "霞ヶ関カンツリー倶楽部"}) == "霞ヶ関カンツリー倶楽部", "with no English name, its own")
 	var tries := RealCourseFetcher.search_names("Real Club Valderrama")
 	check("valderrama golf club" in Array(tries).map(func(t: String) -> String: return t.to_lower()), "a Spanish club name is also tried as a golf club (%s)" % tries)
+	var mf := RealCourseFetcher.search_names("Muirfield Golf Links Gullane")
+	check("muirfield gullane" in mf and mf.find("muirfield gullane") < mf.find("gullane golf course"), "the club's own words bare, with its town, before the town alone: %s" % mf)
+	check(not "Real Club Golf Course" in tries and not "Real Club" in tries, "a name cut down to common words alone is not searched")
 	check(RealCourseFetcher.search_names("Royal County Down Golf Club")[0] == "Royal County Down Golf Course", "the other ending first")
 	var kiawah := [{"name": "Kiawah Island Club - River Course", "golf": true}, {"name": "Cypress Point", "golf": false}]
 	check(not RealCourseFetcher._has_named_golf(kiawah, "Cypress Point Club", false) and RealCourseFetcher._has_named_golf([{"name": "Cypress Point Golf Course", "golf": true}], "Cypress Point Golf Course", true), "a course in a district of the same name is not the club")
+	var gullane := [{"name": "Gullane Golf Club", "label": "Gullane Golf Club, West Links Road, Gullane, East Lothian, Scotland", "golf": true}]
+	check(not RealCourseFetcher._has_named_golf(gullane, "Muirfield Golf Links Gullane", false) and RealCourseFetcher._has_named_golf(gullane, "Gullane Golf Club", false) and RealCourseFetcher._has_named_golf([{"name": "Wolf Creek", "label": "Wolf Creek, Mesquite, Nevada", "golf": true}], "Wolf Creek Golf Club Mesquite", false), "a club sharing only the town's name is not the club asked for")
+	check(RealCourseFetcher._has_named_golf([{"name": "Muirfield", "label": "Muirfield, Duncur Road, Gullane, East Lothian, Scotland", "golf": true}], "muirfield gullane Golf Course", true), "the club's name plus its town matches every word")
 	var cypress := RealCourseFetcher.search_names("Cypress Point Club")
 	check("Cypress Point Golf Course" in cypress and cypress.find("Cypress Point Golf Course") < cypress.find("cypress golf course") and not "Cabo del Golf Course" in RealCourseFetcher.search_names("Cabo del Sol Ocean Course"), "the name cut short a word at a time (%s)" % cypress)
 	check(RealCourseBuilder.is_main_course("Sunningdale Old Course") and not RealCourseBuilder.is_main_course("Sunningdale New Course") and not RealCourseBuilder.is_main_course("Oldham Golf Club"), "a club's main course by name")

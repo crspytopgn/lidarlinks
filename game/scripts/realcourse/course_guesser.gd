@@ -9,7 +9,8 @@ extends RefCounted
 ##   approach than across);
 ## - a tee box at each tee;
 ## - on par 4s and 5s, a fairway from the landing area to the green, about
-##   34 m wide, narrowing at its ends;
+##   34 m wide, narrowing at its ends; on par 3s a short mown approach in
+##   front of the green;
 ## - greenside bunkers either side of the green, and on par 4s and 5s a
 ##   fairway bunker at the driving distance.
 ##
@@ -29,6 +30,8 @@ const FAIRWAY_WIDTH := 34.0
 const FAIRWAY_STEP := 25.0  ## metres between fairway control points
 const FAIRWAY_START := 140.0  ## where it begins at most, from the back tee
 const DRIVE := 230.0  ## fairway bunker distance from the back tee
+const APPROACH_MIN_HOLE := 110.0  ## par 3s shorter than this get no approach
+const APPROACH_LONG := Vector2(20.0, 45.0)  ## a par 3 approach's length, metres
 
 
 ## Adds the missing shapes to `c` and returns them.
@@ -98,6 +101,17 @@ static func fill(c: DesignedCourse, seed_value := 1, photo: Image = null, detail
 				if stop - start > 60.0:
 					_add(c, added, _fairway(line, start, stop, FAIRWAY_WIDTH * rng.randf_range(0.9, 1.1), rng))
 
+		# Par 3s: a mown approach in front of the green, as nearly every
+		# real par 3 has (the map seldom draws it, and a short hole of
+		# nothing but rough read as unfinished: Chingford's 3rd).
+		if par == 3 and length >= APPROACH_MIN_HOLE:
+			# Its own random numbers, so the other guesses stay as they were.
+			var ap_rng := RandomNumberGenerator.new()
+			ap_rng.seed = seed_value * 7919 + n
+			var ap := approach_strip(c, line, length, radius, ap_rng)
+			if ap != null:
+				_add(c, added, ap)
+
 		# Bunkers only on holes with none mapped: a mapper who drew one
 		# bunker of a hole drew them all.
 		var mapped_sand := _sand_along(c, line)
@@ -159,6 +173,29 @@ static func _find(c: DesignedCourse, surface: int, p: Vector2, radius: float) ->
 			if p.distance_to(Geometry2D.get_closest_point_to_segment(p, ring[k], ring[(k + 1) % ring.size()])) < radius:
 				return s
 	return null
+
+
+## The mown approach in front of a par 3's green: from the green's front
+## edge back toward the tee, a quarter of the hole long (APPROACH_LONG), a
+## little narrower than the green. Null where the hole already has one
+## mapped, or where water, sand or a path lies in it (an island green, a
+## carry over a pond or a cross bunker stays as mapped).
+static func approach_strip(c: DesignedCourse, line: PackedVector2Array, length: float, radius: float, rng: RandomNumberGenerator) -> CourseShape:
+	var long := clampf(length * 0.25, APPROACH_LONG.x, APPROACH_LONG.y)
+	var front := length - radius * 0.8
+	var start := front - long
+	if start < 40.0:
+		return null
+	var width := clampf(radius * 1.6, 16.0, 26.0) * rng.randf_range(0.9, 1.05)
+	for k in 5:
+		var d := lerpf(start, front, k / 4.0)
+		var side := _dir_at(line, d).orthogonal()
+		for across: float in [-0.5, 0.0, 0.5]:
+			var p := _point_at(line, d) + side * across * width
+			for surface in [Surface.Type.FAIRWAY, Surface.Type.WATER, Surface.Type.SAND]:
+				if _find(c, surface, p, 2.0 if surface != Surface.Type.FAIRWAY else 0.0) != null:
+					return null
+	return _fairway(line, start, front + radius * 0.5, width, rng)
 
 
 ## A fairway covers the line's landing area or the middle of the hole.
