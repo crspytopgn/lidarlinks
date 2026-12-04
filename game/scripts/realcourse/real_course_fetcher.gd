@@ -79,7 +79,7 @@ const LAND_SAMPLES_PER_STEP := 8000
 ## Goes up whenever a build gives a better course (new detection, trees,
 ## walls...): courses built before it offer "Update" on the Courses page.
 ## Saved in each course's source as "builder" (RealCourseUpdate).
-const BUILDER_VERSION := 10  ## 5: big lakes as water, native grass from the photo; 6: seas under cliffs, scrub, ponds from the land cover, Ireland off England's lidar; 7: beaches, woods out of the tile ground; 8: lidar ground without faint grid lines; 9: tree heights v2, more photo services, dormant photos; 10: par 3 approaches, lidar gaps joined, sparse lidar tiles, ponds round islands, big outlines kept whole, town-only search matches rejected
+const BUILDER_VERSION := 10  ## 5: big lakes as water, native grass from the photo; 6: seas under cliffs, scrub, ponds from the land cover, Ireland off England's lidar; 7: beaches, woods out of the tile ground; 8: lidar ground without faint grid lines; 9: tree heights v2, more photo services, dormant photos; 10: par 3 approaches, no made-up bunkers on bunkerless courses, lidar gaps joined, sparse lidar tiles, ponds round islands, big outlines kept whole, town-only search matches rejected
 ## How long a cached answer is trusted: a day for the search and the map
 ## (places and mapping change), a month for ground heights, lidar, photos
 ## and land cover (the ground doesn't). 404s are cached too: a tile service

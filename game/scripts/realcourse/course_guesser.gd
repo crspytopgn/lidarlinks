@@ -12,7 +12,8 @@ extends RefCounted
 ##   34 m wide, narrowing at its ends; on par 3s a short mown approach in
 ##   front of the green;
 ## - greenside bunkers either side of the green, and on par 4s and 5s a
-##   fairway bunker at the driving distance.
+##   fairway bunker at the driving distance, unless the map draws the
+##   course in detail with no bunker at all (mapped_without_bunkers).
 ##
 ## Before guessing a green, fairway or bunkers it looks for the real ones
 ## in the aerial photo (CourseDetector), in a close-up round the green when
@@ -30,6 +31,7 @@ const FAIRWAY_WIDTH := 34.0
 const FAIRWAY_STEP := 25.0  ## metres between fairway control points
 const FAIRWAY_START := 140.0  ## where it begins at most, from the back tee
 const DRIVE := 230.0  ## fairway bunker distance from the back tee
+const BUNKERLESS_GREENS := 0.9  ## share of pins with a mapped green, see mapped_without_bunkers
 const APPROACH_MIN_HOLE := 110.0  ## par 3s shorter than this get no approach
 const APPROACH_LONG := Vector2(20.0, 45.0)  ## a par 3 approach's length, metres
 
@@ -39,6 +41,10 @@ static func fill(c: DesignedCourse, seed_value := 1, photo: Image = null, detail
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var added: Array[CourseShape] = []
+	# A course mapped in detail with no bunker anywhere has none (a common
+	# or a park course): bunkers seen in the photo are still added, but
+	# none are made up.
+	var bunkerless := mapped_without_bunkers(c)
 	for n in c.holes.size():
 		var h := c.holes[n]
 		if h.tees.is_empty():
@@ -131,7 +137,7 @@ static func fill(c: DesignedCourse, seed_value := 1, photo: Image = null, detail
 				_add(c, added, CourseShape.new(Surface.Type.SAND, RealCourseBuilder.smooth_ring(ring)), true)
 			mapped_sand = not found.is_empty()
 		# Greenside bunkers: one either side, sometimes one behind.
-		if not mapped_sand:
+		if not mapped_sand and not bunkerless:
 			var sides := [-1.0, 1.0]
 			if par == 3 or rng.randf() < 0.3:
 				sides.append(0.0)
@@ -144,7 +150,7 @@ static func fill(c: DesignedCourse, seed_value := 1, photo: Image = null, detail
 				_add(c, added, _ellipse(Surface.Type.SAND, centre, out.orthogonal(), half_long, half_short, 8, 0.12, rng))
 
 		# A fairway bunker at the driving distance, on alternate sides.
-		if par >= 4 and length > DRIVE + 90.0 and not mapped_sand:
+		if par >= 4 and length > DRIVE + 90.0 and not mapped_sand and not bunkerless:
 			var at := _point_at(line, DRIVE)
 			if not _has_sand(c, at, 40.0):
 				var dir := _dir_at(line, DRIVE)
@@ -159,6 +165,40 @@ static func _add(c: DesignedCourse, added: Array[CourseShape], s: CourseShape, d
 	s.found = detected
 	c.shapes.append(s)
 	added.append(s)
+
+
+## Whether the map draws the course in detail yet shows no bunker on it:
+## a green at nearly every pin (BUNKERLESS_GREENS) and a fairway on at
+## least half the par 4s and 5s, with no bunker (beach sand aside). Mappers
+## who draw greens and fairways draw the bunkers too, so such a course has
+## none, as on common land (Chingford) or many park courses.
+static func mapped_without_bunkers(c: DesignedCourse) -> bool:
+	for s in c.shapes:
+		if s.surface == Surface.Type.SAND and s.cover != "beach":
+			return false
+	var holes := 0
+	var greens := 0
+	var long_holes := 0
+	var fairways := 0
+	for h in c.holes:
+		if h.tees.is_empty():
+			continue
+		var line := PackedVector2Array([h.tees[0]])
+		line.append_array(h.route)
+		line.append(h.pin)
+		var length := _length(line)
+		if length < 40.0:
+			continue
+		holes += 1
+		if _find(c, Surface.Type.GREEN, h.pin, 20.0) != null:
+			greens += 1
+		if h.par >= 4:
+			long_holes += 1
+			if _has_fairway(c, line, length):
+				fairways += 1
+	if holes < 3:
+		return false
+	return greens >= holes * BUNKERLESS_GREENS and fairways * 2 >= long_holes
 
 
 ## A shape of `surface` at or within `radius` of a point, or null.

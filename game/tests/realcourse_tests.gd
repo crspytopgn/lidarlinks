@@ -998,6 +998,31 @@ func _test_guesser() -> void:
 	for s in CourseGuesser.fill(w3, 3):
 		wet = wet or s.surface == Surface.Type.FAIRWAY
 	check(not wet, "no approach over a pond in front of a par 3's green")
+	# A course mapped in detail with no bunker anywhere gets none made up;
+	# one mapped bunker elsewhere means the rest are just unmapped.
+	var bare := DesignedCourse.blank(Vector2(800, 600))
+	for k in 3:
+		var hk := DesignedHole.new()
+		var x := -200.0 + 200.0 * k
+		hk.tees = PackedVector2Array([Vector2(x, -200)])
+		hk.pin = Vector2(x, 180)
+		hk.par = 4
+		bare.holes.append(hk)
+		bare.shapes.append(CourseShape.oval(Surface.Type.GREEN, Vector2(x, 180), Vector2(12, 14)))
+		bare.shapes.append(CourseShape.oval(Surface.Type.FAIRWAY, Vector2(x, 60), Vector2(16, 100)))
+	check(CourseGuesser.mapped_without_bunkers(bare), "a detailed map with no bunker reads as a bunkerless course")
+	var made := 0
+	for s in CourseGuesser.fill(bare, 5):
+		if s.surface == Surface.Type.SAND:
+			made += 1
+	check(made == 0, "no bunkers made up on a bunkerless course (%d)" % made)
+	var some := DesignedCourse.from_json(bare.to_json())
+	some.shapes.append(CourseShape.oval(Surface.Type.SAND, Vector2(-200, 205), Vector2(6, 3)))
+	made = 0
+	for s in CourseGuesser.fill(some, 5):
+		if s.surface == Surface.Type.SAND:
+			made += 1
+	check(not CourseGuesser.mapped_without_bunkers(some) and made > 0, "one mapped bunker: the other holes still get theirs (%d)" % made)
 
 
 static func _ring_area_of(ring: PackedVector2Array) -> float:
