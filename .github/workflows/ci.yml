@@ -35,6 +35,9 @@ jobs:
       - name: Browser text input tests
         if: runner.os == 'Linux'
         run: node game/web/tests/test_text_input.mjs
+      - name: Web loader tests
+        if: runner.os == 'Linux'
+        run: node tools/web/test_pack_cache.mjs
       - name: Online server tests
         if: runner.os == 'Linux'
         run: node --test "server/test/*.test.js"
@@ -346,6 +349,12 @@ jobs:
       # job summary; fails when a build goes over tools/size_budget.json.
       - name: Size budget
         run: python3 tools/size_report.py --export game/export --summary "$GITHUB_STEP_SUMMARY"
+
+      # The web pack in content-named pieces the browser keeps between
+      # visits, so a visit after a deploy downloads only what changed
+      # (docs/web-loading.md). After the size report, which reads index.pck.
+      - name: Web pack pieces
+        run: python3 tools/web/pack_cache.py game/export/web
 
       - uses: actions/upload-artifact@v4
         with:

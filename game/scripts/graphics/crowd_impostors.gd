@@ -22,6 +22,13 @@ const FRAMES := 8
 const CELL := Vector2i(80, 160)
 const CELL_METRES := Vector2(1.0, 2.0)
 const SHADER := preload("res://shaders/crowd_card.gdshader")
+## Bump when the bake's look changes (people, poses, light, cell size), so
+## atlases kept from an older bake are made again.
+const BAKE_VERSION := 1
+## Where a baked atlas is kept between rounds and visits: the bake makes
+## sixteen people and draws them for a few dozen frames, seconds in a
+## browser, behind the loading card of every first round.
+static var cache_dir := "user://cache"
 
 static var _atlas: ImageTexture
 static var _baking := false
@@ -86,8 +93,66 @@ static func _start_bake() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null:
 		return
+	var kept := load_kept(cache_path(GraphicsSettings.is_forward_plus()))
+	if kept != null:
+		_finish(kept)
+		return
 	_baking = true
 	_bake(tree)
+
+
+## Starts the bake ahead of the gallery (behind the loading card, while the
+## ground is being shaped), or takes the kept atlas.
+static func prepare() -> void:
+	if _atlas == null:
+		_start_bake()
+
+
+## The kept atlas's file for this renderer (Forward+ and Compatibility
+## light the people differently) and these people: the golfer model and
+## look pack sizes stand for their contents, so a new model is baked again.
+static func cache_path(forward_plus: bool) -> String:
+	var stamp := "%d_%s_%d_%d_%dx%d" % [BAKE_VERSION, "fwd" if forward_plus else "compat",
+			_size_of(GolferParts.PATH), _size_of(FreeGolfer.SCENE_PATH), PEOPLE, FRAMES]
+	return "%s/crowd_people_%s.png" % [cache_dir, stamp.md5_text().substr(0, 12)]
+
+
+static func _size_of(path: String) -> int:
+	var f := FileAccess.open(path, FileAccess.READ)
+	return f.get_length() if f != null else 0
+
+
+## A kept atlas, or null when there is none of the right size.
+static func load_kept(path: String) -> Image:
+	if not FileAccess.file_exists(path):
+		return null
+	var img := Image.load_from_file(path)
+	if img == null or img.get_size() != Vector2i(PEOPLE * CELL.x, FRAMES * CELL.y):
+		return null
+	img.convert(Image.FORMAT_RGBA8)
+	return img
+
+
+## Keeps a baked atlas (PNG: exact, so clear pixels stay clear black for
+## the mipmaps), dropping any older bake's.
+static func keep(img: Image, path: String) -> void:
+	DirAccess.make_dir_recursive_absolute(cache_dir)
+	for name in DirAccess.get_files_at(cache_dir):
+		if name.begins_with("crowd_people_") and cache_dir.path_join(name) != path:
+			DirAccess.remove_absolute(cache_dir.path_join(name))
+	img.save_png(path)
+
+
+static func _finish(img: Image) -> void:
+	if not img.has_mipmaps():
+		img.generate_mipmaps()
+	_atlas = ImageTexture.create_from_image(img)
+	_baking = false
+	for ref in _materials:
+		var mat := ref.get_ref() as ShaderMaterial
+		if mat != null:
+			_apply(mat)
+	_materials.clear()
 
 
 static func _bake(tree: SceneTree) -> void:
@@ -201,10 +266,5 @@ static func _bake(tree: SceneTree) -> void:
 			shot = _matte(shot, white)
 		img.blit_rect(shot, Rect2i(Vector2i.ZERO, shot.get_size()), Vector2i(0, k * CELL.y))
 	vp.queue_free()
-	img.generate_mipmaps()
-	_atlas = ImageTexture.create_from_image(img)
-	for ref in _materials:
-		var mat := ref.get_ref() as ShaderMaterial
-		if mat != null:
-			_apply(mat)
-	_materials.clear()
+	keep(img, cache_path(matte))
+	_finish(img)

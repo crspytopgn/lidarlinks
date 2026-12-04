@@ -88,6 +88,7 @@ func _initialize() -> void:
 	_run("sound_over_distance", _test_sound_over_distance)
 	_run("course_life", _test_course_life)
 	_run("gallery", _test_gallery)
+	_run("crowd people kept", _test_crowd_people_kept)
 	_run("performance helpers", _test_perf_helpers)
 	_run("trees", _test_trees)
 	_run("ground shade", _test_ground_shade)
@@ -2952,6 +2953,33 @@ func _test_course_marks() -> void:
 func _test_perf_helpers() -> void:
 	_check(GolferCloth._close([1.0, Vector3(0.1, 0, 0), Vector4.ONE], [1.0 + 5e-5, Vector3(0.1, 5e-5, 0), Vector4.ONE]), "cloth: a change under a tenth of a millimetre isn't pushed")
 	_check(not GolferCloth._close([Vector3(0.1, 0, 0)], [Vector3(0.1, 0.001, 0)]), "cloth: a millimetre's move is pushed")
+
+
+func _test_crowd_people_kept() -> void:
+	# The crowd cards' baked people are kept between rounds and visits, per
+	# renderer, and a file of the wrong size is baked again.
+	var before := CrowdImpostors.cache_dir
+	CrowdImpostors.cache_dir = "user://test_crowd_cache"
+	var fwd := CrowdImpostors.cache_path(true)
+	var compat := CrowdImpostors.cache_path(false)
+	_check(fwd != compat, "each renderer keeps its own crowd atlas")
+	_check(fwd.begins_with("user://test_crowd_cache/"), "the atlas is kept in the cache folder")
+	var size := Vector2i(CrowdImpostors.PEOPLE * CrowdImpostors.CELL.x, CrowdImpostors.FRAMES * CrowdImpostors.CELL.y)
+	var img := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	img.set_pixel(3, 5, Color(0.2, 0.4, 0.6, 0.5))
+	CrowdImpostors.keep(Image.create_empty(8, 8, false, Image.FORMAT_RGBA8), compat)
+	CrowdImpostors.keep(img, fwd)
+	_check(not FileAccess.file_exists(compat), "keeping a new atlas drops the older one")
+	var back := CrowdImpostors.load_kept(fwd)
+	_check(back != null and back.get_size() == size, "the kept atlas loads back")
+	if back != null:
+		_check(back.get_pixel(3, 5).is_equal_approx(img.get_pixel(3, 5)), "the kept atlas is exact")
+		_check(back.get_pixel(0, 0).a == 0.0, "clear pixels stay clear")
+	CrowdImpostors.keep(Image.create_empty(8, 8, false, Image.FORMAT_RGBA8), fwd)
+	_check(CrowdImpostors.load_kept(fwd) == null, "an atlas of the wrong size is baked again")
+	_check(CrowdImpostors.load_kept("user://test_crowd_cache/none.png") == null, "no kept atlas, no image")
+	DirAccess.remove_absolute(fwd)
+	CrowdImpostors.cache_dir = before
 
 
 func _test_gallery() -> void:
