@@ -55,7 +55,9 @@ static func status(tree: SceneTree, text: String, fraction := -1.0) -> void:
 	if f == null or f._status == null:
 		return
 	f._status.text = text
-	f._bar_back.visible = fraction >= 0.0
+	# Shown or hidden by alpha, not visibility: the bar keeps its line
+	# either way, so the note above never jumps when it comes and goes.
+	f._bar_back.modulate.a = 1.0 if fraction >= 0.0 else 0.0
 	f._bar.size.x = f._bar_back.size.x * clampf(fraction, 0.0, 1.0)
 
 
@@ -176,7 +178,7 @@ func _run(path: String, message: String) -> void:
 		_bar_back.color = Color(1, 1, 1, 0.18)
 		_bar_back.custom_minimum_size = Vector2(320, 4)
 		_bar_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_bar_back.visible = false
+		_bar_back.modulate.a = 0.0
 		box.add_child(_bar_back)
 		_bar = ColorRect.new()
 		_bar.color = GOLD

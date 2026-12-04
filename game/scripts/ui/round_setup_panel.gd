@@ -56,8 +56,7 @@ func _ready() -> void:
 	# No fixed width: the panel fits what is showing (handicap and team
 	# columns appear only when needed), so it stays centred on screen.
 	add_child(box)
-	var title := MenuStyle.heading("PLAY A ROUND", 40)
-	title.add_theme_font_override("font", GlassTheme.display_font(700))
+	var title := MenuStyle.heading("PLAY A ROUND", 36)
 	box.add_child(title)
 
 	# Two settings to a row, each a ◀ value ▶ picker as console golf sets up

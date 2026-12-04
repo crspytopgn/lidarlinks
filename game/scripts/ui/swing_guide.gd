@@ -118,11 +118,42 @@ func show_for(which: Kind, meter: Rect2, avoid: Array[Rect2] = []) -> void:
 	if x < 8.0 or x + w > screen.x - 8.0:  # a narrow screen: above the meter instead
 		x = maxf(8.0, meter.end.x - w)
 		y = meter.position.y - h - 36.0
-	position = Vector2(x, place_y(Rect2(x, y, w, h), screen.y, avoid))
+	position = place(Rect2(x, y, w, h), screen, avoid)
 	size = Vector2(w, h)
 	visible = true
 	_button.position = Vector2(w - _button.get_combined_minimum_size().x - 14.0, h - 40.0)
 	_button.size = _button.get_combined_minimum_size()
+
+
+## Where the card goes on a `screen` this size: at its own x, the nearest
+## height clear of everything in `avoid` (place_y); if no height there is
+## clear (a piece just catching its edge, as the wind dial over the green
+## read's column), slid sideways to just clear the piece in the way, and
+## the nearest clear height there. Where it asks if nowhere is clear.
+static func place(card: Rect2, screen: Vector2, avoid: Array[Rect2]) -> Vector2:
+	var y := place_y(card, screen.y, avoid)
+	if _clear(Rect2(card.position.x, y, card.size.x, card.size.y), avoid):
+		return Vector2(card.position.x, y)
+	var xs: Array[float] = []
+	for b in avoid:
+		xs.append(b.position.x - card.size.x - 8.0)
+		xs.append(b.end.x + 8.0)
+	xs.sort_custom(func(a: float, b: float) -> bool: return absf(a - card.position.x) < absf(b - card.position.x))
+	for x in xs:
+		if x < 8.0 or x + card.size.x > screen.x - 8.0:
+			continue
+		var r := Rect2(x, card.position.y, card.size.x, card.size.y)
+		var y2 := place_y(r, screen.y, avoid)
+		if _clear(Rect2(x, y2, card.size.x, card.size.y), avoid):
+			return Vector2(x, y2)
+	return Vector2(card.position.x, y)
+
+
+static func _clear(r: Rect2, avoid: Array[Rect2]) -> bool:
+	for b in avoid:
+		if r.intersects(b):
+			return false
+	return true
 
 
 ## The card's top: where `card` asks, or the nearest height on a screen

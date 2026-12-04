@@ -576,6 +576,10 @@ func _warm_up() -> void:
 	process_mode = Node.PROCESS_MODE_INHERIT
 
 
+## Longest the loading card waits for the crowd cards' people to bake.
+const CROWD_BAKE_WAIT_S := 15.0
+
+
 ## Keeps the loading card up while the first frames draw (the graphics
 ## driver builds each shader the first time it is drawn, which in a
 ## browser on Windows can take a while), then lets it go and starts the
@@ -586,6 +590,14 @@ func _reveal_when_drawn() -> void:
 	for i in 4:
 		await tree.process_frame
 	await _warm_shaders(tree)
+	# The crowd cards draw flat silhouettes until their people are baked
+	# (CrowdImpostors, a few dozen frames and a matte of each shot): wait
+	# for it here, so a round never opens on paper cut-outs beside the tee
+	# and the bake's work never hitches the flyover.
+	var since := Time.get_ticks_msec()
+	while CrowdImpostors.baking() and Time.get_ticks_msec() - since < CROWD_BAKE_WAIT_S * 1000.0:
+		SceneFade.status(tree, "Bringing out the gallery...")
+		await tree.process_frame
 	SceneFade.release(tree)
 	if hole != null and camera.flying():
 		camera.start_flyover(hole)
@@ -4766,6 +4778,8 @@ const TEE_MARKER_COLOUR := Color(0.36, 0.23, 0.13)
 const TEE_MARKER_END := Color(0.78, 0.66, 0.5)
 const TEE_MARKER_LENGTH := 0.22
 const TEE_MARKER_RADIUS := 0.06
+const TEE_MARKER_BARK := "res://assets/trees/textures/scan_red_oak_bark.jpg"
+const TEE_MARKER_BARK_TINT := Color(1.0, 0.86, 0.7)
 
 
 func _add_tee_markers() -> void:
@@ -4778,6 +4792,12 @@ func _add_tee_markers() -> void:
 	var bark := StandardMaterial3D.new()
 	bark.albedo_color = TEE_MARKER_COLOUR
 	bark.roughness = 0.85
+	# Real bark (the scanned oak's), warmed to the turned wood's brown: a
+	# flat colour read as a black tube in the tee view.
+	if ResourceLoader.exists(TEE_MARKER_BARK):
+		bark.albedo_texture = load(TEE_MARKER_BARK)
+		bark.albedo_color = TEE_MARKER_BARK_TINT
+		bark.uv1_scale = Vector3(2.0, 0.25, 1.0)
 	body.material = bark
 	# The sawn ends, paler wood.
 	var ends := CylinderMesh.new()

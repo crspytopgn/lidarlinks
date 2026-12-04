@@ -991,7 +991,9 @@ func _test_scorecard() -> void:
 	_check(panel._title.text == "Test", "scorecard: paper title as written")
 	# The putt's card leaves out carry and height.
 	var rows := BroadcastOverlay.shot_card_rows({"putt": "12 ft", "carry": "-", "roll": "-", "total": "12 ft", "height": "-", "lie": "In the hole", "to_pin": "-"})
-	_check(rows.size() == 3 and rows[0] == ["PUTT", "12 ft"] and rows[2] == ["LIE", "In the hole"], "shot card: putt rows %s" % [rows])
+	_check(rows.size() == 2 and rows[0] == ["PUTT", "12 ft"] and rows[1] == ["LIE", "In the hole"], "shot card: putt rows, no total the same as the putt %s" % [rows])
+	rows = BroadcastOverlay.shot_card_rows({"putt": "17 ft", "total": "14 ft", "lie": "Green", "to_pin": "3 ft"})
+	_check(rows.size() == 4 and rows[1] == ["TOTAL", "14 ft"], "shot card: a putt that came up short keeps its total %s" % [rows])
 	_check(BroadcastOverlay.shot_card_rows({"carry": "201 yd", "roll": "12 yd", "total": "213 yd", "height": "90 ft", "lie": "Fairway", "to_pin": "150 yd"}).size() == 6, "shot card: full shot rows")
 	# Menu tile names step down to fit.
 	_check(MenuHome.fit_size("PLAY", 200.0) == 30, "menu tile: short name keeps its size")
@@ -6919,6 +6921,9 @@ func _test_broadcast_pieces() -> void:
 	var off_grass := ShotResult.new()
 	_check(Commentary.BARE[Biome.DESERT].has(Commentary.pick(off_grass, Surface.Type.DEEP_ROUGH, false, 60.0, 150.0, rng, false, false, Biome.DESERT)[0]), "desert commentary off the grass")
 	_check(Commentary.ROUGH.has(Commentary.pick(off_grass, Surface.Type.DEEP_ROUGH, false, 60.0, 150.0, rng)[0]), "parkland deep rough stays rough")
+	# An approach on the fringe isn't "on the putting surface" (the shot card says Fringe).
+	_check(Commentary.FRINGE.has(Commentary.pick(off_grass, Surface.Type.FRINGE, false, 10.0, 170.0, rng)[0]), "fringe approach: fringe line")
+	_check(Commentary.GREEN.has(Commentary.pick(off_grass, Surface.Type.GREEN, false, 10.0, 170.0, rng)[0]), "green approach: green line")
 	_check(Biome.lie_name(Biome.TROPICAL, Surface.Type.DEEP_ROUGH) == "Lava" and Biome.lie_name(Biome.SNOW, Surface.Type.DEEP_ROUGH) == "Snow"
 		and Biome.lie_name(Biome.DESERT, Surface.Type.ROUGH) == "Rough" and Biome.lie_name(Biome.PARKLAND, Surface.Type.DEEP_ROUGH) == "Deep rough", "lie names by biome")
 
@@ -7903,6 +7908,16 @@ func _test_swing_guide() -> void:
 	var panel := Rect2(605, 372, 470, 172)
 	var y := SwingGuide.place_y(Rect2(731, 314, 390, 214), 720.0, [panel] as Array[Rect2])
 	_check(not Rect2(731, y, 390, 214).intersects(panel) and y >= 8.0, "the guide card misses the green read (y %.0f)" % y)
+	# The wind dial just catching the card's corner above the green read
+	# (no clear height in that column): the card slides aside to miss both.
+	var dial := Rect2(1174, 50, 90, 112)
+	var read := Rect2(794, 372, 470, 173)
+	var avoid: Array[Rect2] = [dial, read, Rect2(1080, 578, 176, 42)]
+	var at := SwingGuide.place(Rect2(785.3, 175, 390, 214), Vector2(1280, 720), avoid)
+	var card := Rect2(at, Vector2(390, 214))
+	for b: Rect2 in avoid:
+		_check(not card.intersects(b), "the guide card %s misses %s" % [card, b])
+	_check(card.position.x >= 8.0 and card.end.x <= 1272.0 and card.position.y >= 8.0, "and stays on screen (%s)" % card)
 	# The mouse putt's distance scale: further putts sit higher up the
 	# backswing, and the assistant's mark agrees with it.
 	var feet := PackedFloat32Array()

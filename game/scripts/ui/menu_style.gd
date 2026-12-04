@@ -13,11 +13,14 @@ static func panel(p: PanelContainer) -> void:
 	Glass.apply(p, Glass.RADIUS, 22.0)
 
 
+## A panel's title, in the broadcast display type in capitals as the home
+## screen, the loading card and Play a round set theirs (the plain bold
+## titles looked like a different game's menus beside them).
 static func heading(text: String, font_size := 26) -> Label:
 	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_font_override("font", GlassTheme.font(700))
+	l.text = text.to_upper()
+	l.add_theme_font_size_override("font_size", font_size + 4)
+	l.add_theme_font_override("font", GlassTheme.display_font(700))
 	l.add_theme_color_override("font_color", ACCENT)
 	return l
 
