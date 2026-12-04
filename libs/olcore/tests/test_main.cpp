@@ -1228,7 +1228,20 @@ void test_trees_stop_the_ball() {
   r = simulate_shot(launch_from_swing(club("Dr"), {}, Surface::Tee), p, ground);
   std::printf("  canopy: carry %.2f m, total %.2f m, %d hits\n", r.carry_m, r.total_m, r.obstacle_hits);
   CHECK(r.obstacle_hits >= 1);
-  CHECK(r.carry_m < 165);
+  // Through the leaves on its line, slowed as Links 2003's canopy slows it:
+  // shorter than the open drive (223.6 m carry), but not stopped dead.
+  CHECK(r.carry_m > 180 && r.carry_m < 222);
+
+  // A low crown just in front of a ball in the rough (a small tree 4 m
+  // ahead): the shot goes on rather than dropping at the golfer's feet.
+  ObstacleField low;
+  low.add_cylinder(0, 4, 2, 0.8, 5, ObstacleKind::Canopy);
+  low.finalize();
+  ground.obstacles = &low;
+  r = simulate_shot(launch_from_swing(club("7i"), {}, Surface::Rough), p, ground);
+  std::printf("  low crown: carry %.2f m, total %.2f m, %d hits\n", r.carry_m, r.total_m, r.obstacle_hits);
+  CHECK(r.obstacle_hits >= 1);
+  CHECK(r.total_m > 100);
 
   // A putt rolled into a wall comes back.
   ObstacleField wall;

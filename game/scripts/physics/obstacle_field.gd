@@ -4,7 +4,7 @@ extends RefCounted
 ## fences, in Godot metres. Port of libs/olcore/src/obstacles.cpp; change
 ## both together.
 
-enum Kind { SOLID = 0, CANOPY = 1 }  ## SOLID bounces the ball off; CANOPY soaks up its speed
+enum Kind { SOLID = 0, CANOPY = 1 }  ## SOLID bounces the ball off; CANOPY slows it on its line
 
 const CELL := 10.0  ## metres per side of a grid cell
 const CYLINDER_FLOATS := 6  ## x, z, radius, y0, y1, kind

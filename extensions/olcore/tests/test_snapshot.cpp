@@ -254,7 +254,8 @@ void test_snapshot_obstacles_match_olcore() {
   got = olcore_gdext::run_shot(drive, {}, nullptr, snap2, false, {});
   check_near(got.carry_m, want.carry_m, 1e-9, "canopy snapshot carry matches olcore");
   check(got.obstacle_hits >= 1, "canopy snapshot hits");
-  check(got.carry_m < 165.0, "canopy snapshot carry (GDScript pin)");
+  // Through the leaves, slowed as Links 2003 slows it (run_tests.gd pins 214.09).
+  check(got.carry_m > 213.0 && got.carry_m < 215.2, "canopy snapshot carry (GDScript pin)");
   std::printf("  canopy: carry %.2f m, total %.2f m, %d hits\n", got.carry_m, got.total_m, got.obstacle_hits);
 
   // A putt rolled into a wall comes back, once.

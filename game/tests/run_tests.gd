@@ -565,8 +565,19 @@ func _test_obstacles_match_olcore() -> void:
 	ground.obstacles = canopy
 	r = BallPhysics.simulate_shot(Swing.launch_from_swing(_club("Dr"), 1.0, 0.0, 0.0, Surface.Type.TEE), ground)
 	print("  canopy: carry %.2f m, total %.2f m, %d hits" % [r.carry_m, r.total_m, r.obstacle_hits])
-	_check_near(r.carry_m, 140.95, 1.0, "canopy carry")
-	_check_near(r.total_m, 155.83, 1.5, "canopy total")
+	_check_near(r.carry_m, 214.09, 1.0, "canopy carry")
+	_check_near(r.total_m, 247.73, 1.5, "canopy total")
+	# A low crown 4 m in front of a ball in the rough: the shot goes on
+	# through the leaves (Links 2003's canopy), not dropping at the feet.
+	var low := ObstacleField.new()
+	low.add_cylinder(0, 4, 2, 0.8, 5, ObstacleField.Kind.CANOPY)
+	low.finalize()
+	ground.obstacles = low
+	r = BallPhysics.simulate_shot(Swing.launch_from_swing(_club("7i"), 1.0, 0.0, 0.0, Surface.Type.ROUGH), ground)
+	print("  low crown: carry %.2f m, total %.2f m, %d hits" % [r.carry_m, r.total_m, r.obstacle_hits])
+	_check(r.obstacle_hits >= 1, "low crown hit")
+	_check_near(r.carry_m, 139.18, 1.0, "low crown carry")
+	_check_near(r.total_m, 166.63, 1.5, "low crown total")
 	var wall := ObstacleField.new()
 	wall.add_box(Vector3(0, 0.5, 4), Basis.IDENTITY, Vector3(2, 1, 0.1), ObstacleField.Kind.SOLID)
 	wall.finalize()

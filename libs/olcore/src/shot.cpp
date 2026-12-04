@@ -29,8 +29,11 @@ constexpr double kMaxCraterDeg = 30.0;
 
 constexpr double kSolidRestitution = 0.35;  // normal speed kept off a trunk or wall
 constexpr double kSolidFriction = 0.75;     // speed along the face kept
-constexpr double kCanopyKeep = 0.2;         // speed kept going into leaves
-constexpr double kCanopyBounce = 0.05;      // normal speed kept coming back out
+// Speed and spin kept through a crown of leaves, as Links 2003's canopy hit
+// on a tree picture: (alpha / 255 * (1 - 0.7) + 0.7) * 0.9 for its trees'
+// opaque leaves (links_objects.cpp, docs/formats/physics.md). The ball keeps
+// its line: leaves slow it, they don't stop it dead.
+constexpr double kCanopyKeep = 0.9;
 constexpr double kObstacleGap = 0.01;       // m; keeps the ball off the face it hit
 constexpr double kLoftedLaunch = 0.1;       // launch v.y / speed above which a shot is in the air
 constexpr double kTakeOffGap = 0.005;       // m a step; a rolling ball this far above the ground has left it
@@ -153,8 +156,8 @@ void hit_obstacle(Vec3& velocity, Vec3& spin, const ObstacleHit& hit) {
     velocity = vt * kSolidFriction - hit.normal * (vn * kSolidRestitution);
     spin = spin * 0.5;
   } else {
-    velocity = vt * kCanopyKeep - hit.normal * (vn * kCanopyBounce);
-    spin = spin * 0.2;
+    velocity = velocity * kCanopyKeep;
+    spin = spin * kCanopyKeep;
   }
 }
 
