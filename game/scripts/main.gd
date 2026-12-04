@@ -2569,7 +2569,7 @@ func _practice_shot_done() -> void:
 	if monitor_panel != null:
 		monitor_panel.show_reading(reading, practice_session.summary(club.full_name))
 	var msg := "Carry %s    Total %s    %s" % [Units.from_yards(reading.carry_yd), Units.from_yards(reading.total_yd),
-		Surface.name_of(hole.terrain.surface_at(shot.rest.x, shot.rest.z))]
+		surface_name(hole.terrain.surface_at(shot.rest.x, shot.rest.z))]
 	if round_setup.chipping:
 		var left := _flat_distance(shot.rest, hole.pin)
 		msg = "%s from the hole" % Units.short(left, left < 6.0)
@@ -3108,9 +3108,9 @@ func _complete_flight() -> void:
 	_note_drive(strokes_before)
 	_note_player_stats(strokes_before)
 	shot_log.append("%s %d: %s from %s %.0f m, %s, %.1f m left on %s" % [
-		scoring.names[shooter], strokes, clubs[club_index].short_name, Surface.name_of(lie),
+		scoring.names[shooter], strokes, clubs[club_index].short_name, surface_name(lie),
 		_flat_distance(shot_from, hole.pin), ShotResult.Outcome.keys()[shot.outcome],
-		_flat_distance(shot.rest, hole.pin), Surface.name_of(hole.terrain.surface_at(shot.rest.x, shot.rest.z))] + _cpu_plan_note)
+		_flat_distance(shot.rest, hole.pin), surface_name(hole.terrain.surface_at(shot.rest.x, shot.rest.z))] + _cpu_plan_note)
 	_cpu_plan_note = ""
 	if voice != null:
 		var rest_pin := _flat_distance(shot.rest, hole.pin)
@@ -3157,7 +3157,7 @@ func _complete_flight() -> void:
 			elif clubs[club_index].is_putter:
 				msg = "%s to go" % Units.short(_flat_distance(ball_at, hole.pin))
 			else:
-				msg = "%s    Carry %s    Total %s" % [Surface.name_of(s), Units.long(shot.carry_m), Units.long(shot.total_m)]
+				msg = "%s    Carry %s    Total %s" % [surface_name(s), Units.long(shot.carry_m), Units.long(shot.total_m)]
 			if golfer and clubs[club_index].is_putter and _shot_from_pin < SLUMP_PUTT:
 				golfer.play(&"slump")
 			if relief != Vector3.INF:
@@ -4217,14 +4217,20 @@ func _aim_target() -> Vector3:
 
 
 ## Full-power total distance with the current club from the current lie.
+## A surface's name as this course draws it (Biome.lie_name: bare desert,
+## snow or lava rather than "Deep rough").
+func surface_name(s: int) -> String:
+	return Biome.lie_name(Biome.of(hole.terrain) if hole != null else Biome.PARKLAND, s)
+
+
 ## The lie, with the share of a full swing's power it leaves (Links 2003's
 ## LiePower: rough 93 percent, deep grass 84), as the original's lie window
 ## shows it.
 func lie_text(l: int) -> String:
 	var p := shot_model.lie_power(l)
 	if p >= 0.995:
-		return Surface.name_of(l)
-	return "%s %d%%" % [Surface.name_of(l), roundi(p * 100.0)]
+		return surface_name(l)
+	return "%s %d%%" % [surface_name(l), roundi(p * 100.0)]
 
 
 func _club_reach() -> float:
@@ -5167,7 +5173,7 @@ func _update_hud() -> void:
 	var reach_text := Units.long(_club_reach())
 	if club.is_putter:
 		reach_text = pin_text
-	hud.show_shot(club, reach_text, rise, Surface.name_of(lie), 1.0 if club.is_putter else shot_model.lie_power(lie, club))
+	hud.show_shot(club, reach_text, rise, surface_name(lie), 1.0 if club.is_putter else shot_model.lie_power(lie, club))
 	if broadcast:
 		hud.overlay.set_status(_status(state == State.AIM or state == State.SWING))
 	_update_tour()
@@ -5382,7 +5388,7 @@ func _report_shot() -> void:
 		to_pin = 0.0
 	hud.overlay.show_pip(false)
 	var past := Vector2(shot.rest.x - hole.pin.x, shot.rest.z - hole.pin.z).dot(Vector2(hole.pin.x - shot_from.x, hole.pin.z - shot_from.z)) > 0.0
-	var line: Array = Commentary.pick(shot, surface, putting, to_pin, _shot_from_pin, _commentary_rng, past, Commentary.lipped(shot, hole.pin))
+	var line: Array = Commentary.pick(shot, surface, putting, to_pin, _shot_from_pin, _commentary_rng, past, Commentary.lipped(shot, hole.pin), Biome.of(hole.terrain))
 	_caption_crowd(line[1])
 	if gallery != null and is_instance_valid(gallery):
 		gallery.react(line[1])
@@ -5404,7 +5410,7 @@ func _report_shot() -> void:
 				sounds.play(&"crowd_tee")
 	if not str(line[0]).is_empty():
 		hud.show_message(line[0], 4.0)
-	var where := "In the hole" if shot.outcome == ShotResult.Outcome.HOLED else Surface.name_of(surface)
+	var where := "In the hole" if shot.outcome == ShotResult.Outcome.HOLED else surface_name(surface)
 	if shot.outcome == ShotResult.Outcome.WATER:
 		where = "Water"
 	elif shot.outcome == ShotResult.Outcome.OUT_OF_BOUNDS:

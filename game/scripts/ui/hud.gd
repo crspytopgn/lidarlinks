@@ -54,6 +54,9 @@ var _message_time := 0.0
 ## The last layout signature _process() ran the layout passes for (see
 ## _layout_signature()): empty until the first frame.
 var _layout_sig: Array = []
+const MESSAGE_TOP := 70.0
+const MESSAGE_HALF_WIDTH := 400.0
+const MESSAGE_HEIGHT := 90.0
 
 
 func _ready() -> void:
@@ -66,7 +69,7 @@ func _ready() -> void:
 
 	message = _label(28)
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(message, Control.PRESET_CENTER_TOP, Rect2(-400, 70, 800, 90))
+	_place(message, Control.PRESET_CENTER_TOP, Rect2(-MESSAGE_HALF_WIDTH, MESSAGE_TOP, MESSAGE_HALF_WIDTH * 2.0, MESSAGE_HEIGHT))
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(message)
 
@@ -313,6 +316,7 @@ func _process(delta: float) -> void:
 				at.y = maxf(8.0, minf(at.y, overlay.caption_top() - scorecard.size.y - 12.0))
 			scorecard.position = at
 		_clear_hints()
+		_clear_info()
 		_fold_detail()
 
 
@@ -320,7 +324,7 @@ func _process(delta: float) -> void:
 ## loop only reads visibility and position (no writes); the passes
 ## themselves are what wrote every frame.
 func _layout_signature() -> Array:
-	var sig: Array = [info.text, art != null, broadcast, hint.visible, hint.text,
+	var sig: Array = [info.text, info.visible, art != null, broadcast, hint.visible, hint.text,
 		hint_tab.visible, hint_tab.position.y, size, scorecard.visible, scorecard.size,
 		overlay.detail() if broadcast else 1.0,
 		overlay.caption_top() if broadcast and scorecard.visible else INF]
@@ -342,6 +346,26 @@ func _fold_detail() -> void:
 			(c as Control).modulate.a = k
 	spin.modulate.a = lerpf(0.4, 1.0, k)
 	hint_tab.modulate.a = 0.7 * k
+
+
+## The message (a shot's result, "Sand    Carry 61 yd    Total 60 yd") sat
+## over the Classic info block's third and fourth lines on any screen under
+## about 1,900 px wide: it moves down clear of the block when they would
+## overlap.
+func _clear_info() -> void:
+	var top := MESSAGE_TOP
+	var block := Rect2()
+	if info.visible and not info.text.is_empty():
+		block = Rect2(info.position, info.get_combined_minimum_size())
+	for bar in _bars:
+		if bar.visible:
+			block = block.merge(Rect2(bar.position, bar.size)) if block.has_area() else Rect2(bar.position, bar.size)
+	if block.has_area():
+		var left := size.x * 0.5 - MESSAGE_HALF_WIDTH
+		if block.end.x > left:
+			top = maxf(top, block.end.y + 6.0)
+	message.offset_top = top
+	message.offset_bottom = top + MESSAGE_HEIGHT
 
 
 ## The key hints wrap onto a second line on a narrower screen (anything

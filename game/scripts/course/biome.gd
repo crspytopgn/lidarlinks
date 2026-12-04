@@ -93,6 +93,19 @@ static func ground_color(biome: String, surface: int, fallback: Color) -> Color:
 	return g.get(surface, fallback)
 
 
+## What the lie windows and shot cards call a surface. Off the mown grass a
+## desert, snow or lava course draws its deep rough as bare ground (BARE),
+## so calling it "Deep rough" there names grass the player can't see. It
+## still plays as deep rough (Links 2003's own lie), only the name changes.
+const BARE_NAMES := {DESERT: "Desert", SNOW: "Snow", TROPICAL: "Lava"}
+
+
+static func lie_name(biome: String, surface: int) -> String:
+	if surface == Surface.Type.DEEP_ROUGH and is_bare(biome, surface) and BARE_NAMES.has(biome):
+		return BARE_NAMES[biome]
+	return Surface.name_of(surface)
+
+
 static func is_bare(biome: String, surface: int) -> bool:
 	var b: Array = Biome.BARE.get(biome, [])
 	return b.has(surface)

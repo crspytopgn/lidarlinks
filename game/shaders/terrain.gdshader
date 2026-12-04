@@ -662,7 +662,10 @@ void fragment() {
 			// A'a: black clinker, rusty where it has weathered, pitted and
 			// rough at every scale, so it catches the light in crumbs.
 			float rust = smoothstep(0.5, 0.75, big_b + 0.25 * (mid_b - 0.5));
-			styled = mix(vec3(0.035, 0.032, 0.03), vec3(0.075, 0.05, 0.035), rust);
+			// Fresh basalt's albedo is about 0.06 to 0.1: at 0.035 the
+			// lava came out pure black on the web renderer, a hole in the
+			// picture with no slope or ball lie to read.
+			styled = mix(vec3(0.065, 0.06, 0.055), vec3(0.12, 0.08, 0.055), rust);
 			styled *= 0.6 + 0.6 * small_b * (0.7 + 0.6 * mid_b);
 			bump_b = 1.0;
 		}

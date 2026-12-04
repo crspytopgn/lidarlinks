@@ -16,6 +16,12 @@ const GREEN := ["Safely on the green.", "That's found the putting surface.", "Go
 const FAIRWAY_LONG := ["Big drive, splitting the fairway.", "Smashed, right down the middle.", "That's a great position."]
 const FAIRWAY := ["In the fairway.", "Nicely played.", "That'll do just fine."]
 const ROUGH := ["That's caught the rough.", "A bit wayward, into the long stuff.", "Not ideal, the lie could be tricky."]
+## Off the grass on a course whose deep rough is bare ground (Biome.BARE).
+const BARE := {
+	Biome.DESERT: ["That's found the desert.", "Off the grass and into the waste area.", "Into the desert, a tough lie."],
+	Biome.SNOW: ["Into the snow.", "Off the grass and into the snow.", "That's in the snow, a tough lie."],
+	Biome.TROPICAL: ["Into the lava rock.", "That's found the lava, a tough lie.", "Off the grass and on to the lava."],
+}
 const SAND := ["Into the bunker.", "That's found the sand.", "A tough bunker shot coming up."]
 const WATER := ["Oh no, that's wet.", "Into the water, a costly mistake.", "Splash. That one's gone."]
 const OUT := ["That's out of bounds.", "Way off line, out of bounds."]
@@ -33,7 +39,7 @@ const LAG_GOOD_SHARE := 0.08
 ## `to_pin_m` the distance left, `from_m` the distance before the shot,
 ## `past` whether it finished beyond the hole, `lipped` whether it rolled
 ## over the cup's edge.
-static func pick(shot: ShotResult, rest_surface: int, putting: bool, to_pin_m: float, from_m: float, rng: RandomNumberGenerator, past := false, lipped := false) -> Array:
+static func pick(shot: ShotResult, rest_surface: int, putting: bool, to_pin_m: float, from_m: float, rng: RandomNumberGenerator, past := false, lipped := false, biome := "") -> Array:
 	match shot.outcome:
 		ShotResult.Outcome.HOLED:
 			if not putting:
@@ -74,6 +80,8 @@ static func pick(shot: ShotResult, rest_surface: int, putting: bool, to_pin_m: f
 		Surface.Type.SAND:
 			return [_one(SAND, rng), Crowd.OOH]
 		Surface.Type.ROUGH, Surface.Type.DEEP_ROUGH:
+			if rest_surface == Surface.Type.DEEP_ROUGH and Biome.is_bare(biome, rest_surface) and BARE.has(biome):
+				return [_one(BARE[biome], rng), Crowd.NONE]
 			return [_one(ROUGH, rng), Crowd.NONE]
 	return ["", Crowd.NONE]
 
