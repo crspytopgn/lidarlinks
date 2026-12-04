@@ -390,10 +390,14 @@ func _add_hd_rows(box: VBoxContainer, grid: GridContainer) -> void:
 func _show_hd() -> void:
 	var path := HdPack.saved_path()
 	_hd.select(1 if HdPack.saved_enabled() and not path.is_empty() else 0)
+	_hd_note.visible = true
 	if OS.has_feature("web"):
 		_hd_note.text = "HD texture packs work in the desktop version for now."
 	elif path.is_empty():
-		_hd_note.text = "No HD pack chosen. Make one from your own files: see docs/hd-textures.md."
+		# Nothing to say until one is chosen (it pointed players at a
+		# developer document in the repository).
+		_hd_note.text = ""
+		_hd_note.visible = false
 	else:
 		_hd_note.text = "%s (%d textures). Applies from the next course or hole." % [path, HdPack.count_textures(path)]
 

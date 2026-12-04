@@ -115,6 +115,11 @@ func _ready() -> void:
 	pip_camera.fov = 40.0
 	pip_camera.far = 3000.0
 	_pip_view.add_child(pip_camera)
+	# Rounded like the glass panels round it.
+	var round_mat := ShaderMaterial.new()
+	round_mat.shader = _pip_shader()
+	pip.material = round_mat
+	pip.resized.connect(func() -> void: round_mat.set_shader_parameter("box_size", pip.size))
 	add_child(_motion)
 
 
@@ -125,6 +130,53 @@ func show_pip(on: bool) -> void:
 		_pip_view.world_3d = get_viewport().find_world_3d()
 	pip.visible = on
 	_pip_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	queue_redraw()
+
+
+## Gives the second picture the round's own look: the colour grade and
+## finish (PostProcess's pass, drawn over the main view only, which left the
+## pin camera milky and flat beside it) and the main camera's lens.
+func set_pip_look(post: ShaderMaterial, attributes: CameraAttributes) -> void:
+	pip_camera.attributes = attributes
+	if _pip_grade == null:
+		var layer := CanvasLayer.new()
+		_pip_grade = ColorRect.new()
+		_pip_grade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_pip_grade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(_pip_grade)
+		_pip_view.add_child(layer)
+	_pip_grade.visible = post != null
+	if post == null:
+		return
+	var mat := post.duplicate() as ShaderMaterial
+	# A small still picture: no shimmer, grain, vignette or sharpening.
+	for k in ["shimmer", "grain", "vignette", "sharpen"]:
+		mat.set_shader_parameter(k, 0.0)
+	_pip_grade.material = mat
+
+
+var _pip_grade: ColorRect
+static var _pip_round: Shader
+
+
+static func _pip_shader() -> Shader:
+	if _pip_round == null:
+		_pip_round = Shader.new()
+		_pip_round.code = """
+shader_type canvas_item;
+uniform vec2 box_size = vec2(384.0, 216.0);
+uniform float radius = 14.0;
+varying vec2 local;
+void vertex() { local = VERTEX; }
+void fragment() {
+	vec2 h = box_size * 0.5;
+	vec2 q = abs(local - h) - h + vec2(radius);
+	float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+	vec4 c = texture(TEXTURE, UV);
+	COLOR = vec4(c.rgb, c.a * clamp(0.5 - d, 0.0, 1.0));
+}
+"""
+	return _pip_round
 
 
 ## The current hole, player and shot. Keys: hole, par, yards, player,
@@ -161,7 +213,18 @@ func detail() -> float:
 	return 1.0 - smoothstep(DETAIL_S, DETAIL_S + DETAIL_FADE, _detail_t)
 
 
-## After a shot. Keys: title, carry, roll, total, height, lie, to_pin.
+## The shot card's rows: label and value, leaving out what doesn't apply
+## ("-": a putt's carry and height, the distance left once holed).
+static func shot_card_rows(card: Dictionary) -> Array:
+	var rows := []
+	for r: Array in [["PUTT", "putt"], ["CARRY", "carry"], ["ROLL", "roll"], ["TOTAL", "total"], ["HEIGHT", "height"], ["LIE", "lie"], ["TO PIN", "to_pin"]]:
+		var v := str(card.get(r[1], ""))
+		if not v.is_empty() and v != "-":
+			rows.append([r[0], v])
+	return rows
+
+
+## After a shot. Keys: title, putt, carry, roll, total, height, lie, to_pin.
 func shot_card(card: Dictionary) -> void:
 	_card = card
 	_card_t = 0.0
@@ -263,7 +326,7 @@ func _process(delta: float) -> void:
 ## the screen's size, the key hints' top (the HUD's), the detail fold.
 var _drawn_sig: Array = []
 func _redraw_signature() -> Array:
-	return [size, hints_top, tour, _aiming, detail_pinned, _replay, _cam_tag, _caption,
+	return [size, hints_top, tour, _aiming, detail_pinned, _replay, _cam_tag, _caption, pip != null and pip.visible,
 		detail() if _detail_t < DETAIL_S + DETAIL_FADE + 0.1 else 0.0,
 		_lower_t >= 0.0, _card_t >= 0.0, _hole_t >= 0.0, _wipe_t >= 0.0, _caption_t >= 0.0]
 
@@ -331,6 +394,8 @@ func _draw_pieces() -> void:
 		_draw_lower_third()
 	if _caption_t >= 0.0 and not _caption.is_empty():
 		_draw_caption()
+	if pip != null and pip.visible:
+		_draw_pip_frame()
 	if not _cam_tag.is_empty() and not _replay:
 		_tag(Vector2(TourGraphics.RAIL_W + 24.0 if tour else 16.0, size.y - TICKER_H - 44.0), _cam_tag.to_upper(), false)
 	if _replay:
@@ -548,6 +613,14 @@ func _blades(pic: Rect2, base: float, tall: float, count: int, root: Color, tip:
 
 
 
+## The pin camera's frame: a glass rim round the picture and its tag under
+## it, as TV golf labels a second picture.
+func _draw_pip_frame() -> void:
+	var r := Rect2(pip.position, pip.size)
+	_panel(r.grow(4.0), PANEL_DARK, 1.0, Vector4.ONE * 18.0)
+	_tag(Vector2(r.position.x, r.end.y + 30.0), "PIN CAM", false)
+
+
 func _draw_lower_third() -> void:
 	var a := _slide(_lower_t, LOWER_THIRD_S)
 	var w := 440.0
@@ -567,15 +640,8 @@ func _draw_shot_card() -> void:
 	var x := lerpf(size.x + 10.0, size.x - w - 16.0, a)
 	# Below the wind dial and the spin ball (HUD _place_spin, 174 to 286),
 	# which it covered at 176 while the next shot was being aimed.
-	var y := 300.0 if not pip.visible else 404.0
-	var rows := [
-		["CARRY", _card.get("carry", "")],
-		["ROLL", _card.get("roll", "")],
-		["TOTAL", _card.get("total", "")],
-		["HEIGHT", _card.get("height", "")],
-		["LIE", _card.get("lie", "")],
-		["TO PIN", _card.get("to_pin", "")],
-	]
+	var y := 300.0 if not pip.visible else 432.0
+	var rows := shot_card_rows(_card)
 	_fill(Rect2(x, y, w, 30), ACCENT, TOP)
 	_text(Vector2(x + 12, y + 21), str(_card.get("title", "SHOT")).to_upper(), 15, PANEL_DARK)
 	_panel(Rect2(x, y + 30, w, rows.size() * 24 + 8), PANEL, 1.0, BOTTOM)

@@ -5419,8 +5419,9 @@ func _report_shot() -> void:
 	var dist := func(m: float) -> String: return Units.short(m) if putting else Units.long(m)
 	hud.overlay.shot_card({
 		"title": "%s  shot %d" % [clubs[club_index].full_name, strokes],
+		"putt": Units.short(_shot_from_pin) if putting else "-",
 		"carry": "-" if putting else dist.call(shot.carry_m),
-		"roll": dist.call(maxf(0.0, shot.total_m - shot.carry_m)),
+		"roll": "-" if putting else dist.call(maxf(0.0, shot.total_m - shot.carry_m)),
 		"total": dist.call(shot.total_m),
 		"height": "-" if putting else Units.height(shot.apex_m),
 		"lie": where, "to_pin": left,
@@ -5510,6 +5511,7 @@ func _place_pip_camera() -> void:
 	var cam := hud.overlay.pip_camera
 	cam.position = p
 	cam.look_at(hole.pin + Vector3.UP * 0.5)
+	hud.overlay.set_pip_look(post.material() if post != null and post.visible else null, camera.attributes)
 
 
 ## The putting grid: the Broadcast TV graphic, or Links 2003's grid at the

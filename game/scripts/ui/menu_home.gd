@@ -13,10 +13,10 @@ const ART_DIR := "res://assets/ui/menu/"
 ## Menu items shown as picture tiles: label -> [picture, line under it].
 const TILES := {
 	"Play now": ["play", "Kettle Hollow, ready to go"],
-	"Daily round": ["tournament", "Today's course, the same for everyone"],
+	"Daily round": ["tournament", "One course a day for everyone"],
 	"Play a round": ["play", "Pick a course and tees"],
 	"Resume round": ["play", "Carry on where you stopped"],
-	"Play online": ["online", "Play friends with a room code"],
+	"Play online": ["online", "Friends, with a room code"],
 	"Leaderboard": ["tournament", "Today's best daily rounds"],
 	"Tour event": ["tournament", "72 holes against the pros"],
 	"Career": ["career", "Tours, cuts, prize money"],
@@ -402,8 +402,14 @@ func _tile(label: String, art: String, line: String) -> Button:
 	sub.text = line
 	sub.add_theme_font_size_override("font_size", 13)
 	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.72))
+	# Two lines rather than "Today's course, the same ..." on a narrow tile.
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.max_lines_visible = 2
 	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	text.add_child(sub)
+	# The name steps down to fit the tile ("COURSE DESI..." at 1080p).
+	b.resized.connect(func() -> void:
+		name_label.add_theme_font_size_override("font_size", fit_size(name_label.text, b.size.x - 38.0)))
 	var lift := func(on: bool) -> void:
 		mat.set_shader_parameter("rim_color", Color(GOLD, 0.95) if on else Color(1, 1, 1, 0.55))
 		mat.set_shader_parameter("rim_width", 2.2 if on else 1.0)
@@ -415,6 +421,15 @@ func _tile(label: String, art: String, line: String) -> Button:
 	b.mouse_entered.connect(lift.bind(true))
 	b.mouse_exited.connect(func() -> void: lift.call(b.has_focus()))
 	return b
+
+
+## The tile name's type size: 30, or smaller (down to 20) to fit `width`.
+static func fit_size(text: String, width: float) -> int:
+	var font := GlassTheme.display_font(700)
+	var fs := 30
+	while fs > 20 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+		fs -= 1
+	return fs
 
 
 ## Tiles rise in one after another when the page fills.
