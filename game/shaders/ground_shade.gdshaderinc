@@ -6,6 +6,9 @@
 global uniform sampler2D ground_shade;
 global uniform vec4 ground_shade_rect;
 global uniform float ground_shade_near;
+// The hill shadows baked into B (GroundShade.terrain_layer) fade out within
+// this of the camera, where the real-time sun shadow reaches.
+global uniform float ground_terrain_near;
 // Shadows of passing clouds (0 = off, else how much light they take),
 // drifted by cloud_offset metres with the wind.
 global uniform float cloud_shadow;
@@ -62,12 +65,15 @@ float ground_shading(vec2 p, float dist) {
 		return clouds;
 	}
 	// The map holds sRGB-encoded values.
-	vec2 s = pow(texture(ground_shade, uv).rg, vec2(2.2));
+	vec3 s = pow(texture(ground_shade, uv).rgb, vec3(2.2));
 	// A crown's shadow is not solid: sun comes through its gaps in flecks
 	// a metre or two across, the dappled shade of TV golf and GSPro.
 	float fleck = smoothstep(0.58, 0.78, cloud_noise(p * 0.75) * 0.6 + cloud_noise(p * 2.1 + vec2(5.3, 2.9)) * 0.4);
 	float baked = mix(1.0, mix(s.r, 1.0, fleck * 0.65), ground_sun_shadow);
 	float sun = mix(1.0, baked, edge * smoothstep(ground_shade_near * 0.8, ground_shade_near, dist));
+	// A hill's shadow is solid (no flecks), and the real-time one takes
+	// over near the camera, fading as the shadow map's own edge does.
+	sun *= mix(1.0, s.b, edge * ground_sun_shadow * smoothstep(ground_terrain_near * 0.8, ground_terrain_near, dist));
 	// The occlusion stamps multiply, so in a wood where three or four crowns
 	// overlap the grass got an eighth of its light or less on top of the
 	// sun's shadow: near black (2026-11-19). The floor of a real wood still

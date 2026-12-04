@@ -58,8 +58,30 @@ Ultra and use a notch lighter soft-shadow filter.
   - High (Natural at High, grass 2, 3 on iPads, 3D trees): Apple's chips,
     good phone chips (Adreno 6xx and up, Mali-G6x/G7x, Immortalis,
     Xclipse) and other desktop graphics.
-  Shadows reach at most 200 m in the browser, so the shadow map stays
-  sharp near the golfer.
+  Shadows reach at most 120 m in the browser
+  (`GraphicsSettings.WEB_SHADOW_DISTANCE`), so the shadow map stays sharp
+  near the golfer; past that the baked ground shade carries the trees' and
+  the hills' shadows (see Baked hill shade below).
+- **Still-frame sharpening** (browser, `DynamicResolution.rest_enabled`):
+  once the camera has held still for 0.4 s while the player lines up a
+  shot (`GolfRound._still_scene`: aiming, the golfer over the ball) and no
+  key, click or touch has come in for a second, the frame rate halves and
+  the 3D resolution goes up by the square root of two
+  (`DynamicResolution.rest_scale`, never past native): the same pixels a
+  second, so no extra heat or battery, but a still picture with twice the
+  pixels, where the eye has time to look at it. Any input or camera move
+  is back to the full frame rate at once, where motion hides the softer
+  picture. `FrameWatch` leaves those half-rate frames out.
+- **Baked hill shade** (`GroundShade.terrain_layer`,
+  `shaders/terrain_shade_bake.gdshader`, every course and renderer): with
+  each hole's tree shade, the hole's heights are sampled on a grid
+  (2.5 m, at most 320 a side, 3 ms a frame) and one GPU pass looks from
+  each sample towards the sun for a hill in the way (hill shadow, soft as
+  the sun's glow) and round eight directions for the sky the land leaves
+  open (hollows, valleys and bank feet darker). The hill shadow fades in
+  past the real-time shadow's reach (`ground_terrain_near`); the sky
+  occlusion applies everywhere, which the Compatibility renderer (no
+  SSAO) never had.
 - The browser keeps the 3D view to a pixel budget too
   (`GraphicsSettings.WEB_PIXEL_BUDGET`, High is 1080p's worth): the page
   draws at the screen's pixel ratio, so a Retina laptop asked for four

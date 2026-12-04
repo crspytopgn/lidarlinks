@@ -12,8 +12,24 @@ extends RefCounted
 ## The sun shadow fades out inside `ground_shade_near` of the camera, where
 ## the full 3D trees cast real ones. Headless runs render nothing and keep
 ## the ground unshaded.
+##
+## Under the stamps goes the ground's own shade (terrain_shade_bake): the
+## hole's heights are sampled on a coarse grid, and a GPU pass looks from
+## every sample towards the sun for a hill in the way (B, faded in past
+## `ground_terrain_near`, the real-time shadow's reach) and round about for
+## how much sky the land leaves open (into G). So far hills shade each other
+## and hollows and valleys read deeper at any distance, while the real-time
+## shadow map only has to cover the ground near the camera.
 
 const STAMP_SHADER := preload("res://shaders/ground_shade_stamp.gdshader")
+const TERRAIN_BAKE_SHADER := preload("res://shaders/terrain_shade_bake.gdshader")
+const TERRAIN_LAYER_SHADER := preload("res://shaders/terrain_shade_layer.gdshader")
+## The hill shade's height grid: samples at least this many metres apart,
+## and at most TERRAIN_GRID along the longer side.
+const TERRAIN_TEXEL := 2.5
+const TERRAIN_GRID := 320
+## Milliseconds of height sampling a frame, so the bake never stalls one.
+const HEIGHT_BUDGET_MS := 3.0
 const MARGIN := 250.0  ## metres around the hole's tee, route and pin
 const MAX_PIXELS := 1536
 const MIN_TEXEL := 0.5  ## metres per pixel at most this fine
@@ -35,10 +51,20 @@ static var _atlas_of: Array = []  ## the shapes _atlas was built from
 static var _atlas_of_objects: Array = []  ## and the footprints
 
 static var _generation := 0
+## The map on the ground now (null before the first bake).
+static var map: ImageTexture
+## Whether bakes carry the hill shade (terrain_layer); off for comparisons.
+static var terrain_enabled := true
 ## What the shade on the ground now is (see _key_for): a bake that matches
 ## it is skipped, so a hole re-started or a relight with the sun unmoved
 ## costs nothing.
 static var _last_key := ""
+## The last hill shade's height grid and its key (terrain, rect, grid).
+static var _heights_key := ""
+static var _heights: Image
+## The last hill shade layer and its key (heights key and sun).
+static var _layer_key := ""
+static var _layer: ImageTexture
 
 
 ## The bake's longest side in pixels, by quality: the full 1536 at High
@@ -168,13 +194,20 @@ static func bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, ma
 	var casters := objects.shade_casters(rect) if objects != null else PackedFloat32Array()
 	casters.append_array(placed_casters(hole))
 	var footprints := objects.shade_footprints(rect) if objects != null else PackedFloat32Array()
-	if casters.is_empty() and footprints.is_empty():
+	var terrain := hole.terrain
+	if casters.is_empty() and footprints.is_empty() and terrain == null:
 		clear()
 		return
-	var key := _key_for(hole.number, objects.get_instance_id() if objects != null else 0, rect, sun_travel, max_pixels, casters, footprints)
+	var key := _key_for(hole.number, objects.get_instance_id() if objects != null else 0, rect, sun_travel, max_pixels, casters, footprints) \
+			+ "|%d" % (terrain.get_instance_id() if terrain != null else 0)
 	if key == _last_key:
 		return  # already baked and still showing
 	clear()
+	var layer: ImageTexture = null
+	if terrain != null and terrain_enabled:
+		layer = await terrain_layer(terrain, rect, sun_travel, generation)
+		if generation != _generation:
+			return
 	var texel := maxf(MIN_TEXEL, maxf(rect.size.x, rect.size.y) / max_pixels)
 	var size := Vector2i(ceili(rect.size.x / texel), ceili(rect.size.y / texel))
 	var vp := SubViewport.new()
@@ -207,6 +240,9 @@ static func bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, ma
 	mi.multimesh = _stamp_multimesh(st, shape_atlas(CourseObjects.shadow_shapes, CourseObjects.object_shapes))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	vp.add_child(mi)
+	if layer != null:
+		# Multiplied in like the stamps.
+		vp.add_child(_rect_quad(rect, TERRAIN_LAYER_SHADER, {"shade": layer}))
 	tree.root.add_child.call_deferred(vp)
 	for i in 3:
 		await RenderingServer.frame_post_draw
@@ -216,9 +252,130 @@ static func bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, ma
 		return
 	img.convert(Image.FORMAT_RGB8)
 	img.generate_mipmaps()
-	RenderingServer.global_shader_parameter_set("ground_shade", ImageTexture.create_from_image(img))
+	map = ImageTexture.create_from_image(img)
+	RenderingServer.global_shader_parameter_set("ground_shade", map)
 	RenderingServer.global_shader_parameter_set("ground_shade_rect", Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
 	_last_key = key  # only now is this shade the one on the ground
+
+
+## The hill shade for `rect` of `terrain` under a sun shining along
+## `sun_travel`: G the open sky, B the hill shadow, R white (see
+## terrain_shade_bake). The heights are sampled a few milliseconds a frame;
+## null when a newer bake (`generation`) took over meanwhile, or headless.
+static func terrain_layer(terrain: CourseTerrain, rect: Rect2, sun_travel: Vector3, generation: int) -> ImageTexture:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or DisplayServer.get_name() == "headless":
+		return null
+	var grid := terrain_grid(rect)
+	var hkey := "%d|%s|%s" % [terrain.get_instance_id(), rect, grid]
+	var lkey := "%s|%.3f,%.3f,%.3f" % [hkey, sun_travel.x, sun_travel.y, sun_travel.z]
+	if lkey == _layer_key and _layer != null:
+		return _layer
+	if hkey != _heights_key or _heights == null:
+		var img: Image = await sample_heights(terrain, rect, grid, generation)
+		if img == null:
+			return null
+		_heights = img
+		_heights_key = hkey
+	var towards := -Vector2(sun_travel.x, sun_travel.z)
+	var flat := towards.length()
+	var params := {
+		"heights": ImageTexture.create_from_image(_heights),
+		"rect": Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y),
+		"grid": Vector2(grid),
+		"sun_dir": towards / flat if flat > 1e-4 else Vector2(0.0, 1.0),
+		"sun_tan": clampf(-sun_travel.y / maxf(flat, 1e-3), 0.0, 50.0),
+	}
+	var vp := _bake_viewport("TerrainShadeBake", rect, grid)
+	vp.add_child(_rect_quad(rect, TERRAIN_BAKE_SHADER, params))
+	tree.root.add_child.call_deferred(vp)
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	var out := vp.get_texture().get_image()
+	vp.queue_free()
+	if generation != _generation or out == null or out.is_empty():
+		return null
+	out.convert(Image.FORMAT_RGB8)
+	_layer = ImageTexture.create_from_image(out)
+	_layer_key = lkey
+	return _layer
+
+
+## The hill shade's grid of height samples over `rect`: TERRAIN_TEXEL
+## apart, or fewer to keep within TERRAIN_GRID along the longer side.
+static func terrain_grid(rect: Rect2) -> Vector2i:
+	var texel := maxf(TERRAIN_TEXEL, maxf(rect.size.x, rect.size.y) / TERRAIN_GRID)
+	return Vector2i(maxi(ceili(rect.size.x / texel), 2), maxi(ceili(rect.size.y / texel), 2))
+
+
+## `terrain`'s heights over `rect` on a `grid` of samples, one in the
+## middle of each cell, as a float image, HEIGHT_BUDGET_MS a frame. Null
+## if a newer bake (`generation`) takes over meanwhile.
+static func sample_heights(terrain: CourseTerrain, rect: Rect2, grid: Vector2i, generation: int) -> Image:
+	var tree := Engine.get_main_loop() as SceneTree
+	var data := PackedFloat32Array()
+	data.resize(grid.x * grid.y)
+	var cell := rect.size / Vector2(grid)
+	var budget := int(HEIGHT_BUDGET_MS * 1000.0)
+	var start := Time.get_ticks_usec()
+	for j in grid.y:
+		var z := rect.position.y + (j + 0.5) * cell.y
+		var row := j * grid.x
+		for i in grid.x:
+			data[row + i] = terrain.height_at(rect.position.x + (i + 0.5) * cell.x, z)
+		if tree != null and Time.get_ticks_usec() - start > budget:
+			await tree.process_frame
+			if generation != _generation:
+				return null
+			start = Time.get_ticks_usec()
+	return Image.create_from_data(grid.x, grid.y, false, Image.FORMAT_RF, data.to_byte_array())
+
+
+## An off-screen viewport of `size` pixels with a camera looking straight
+## down on `rect` (+x to the right, +z down the image), drawn once.
+static func _bake_viewport(name: String, rect: Rect2, size: Vector2i) -> SubViewport:
+	var vp := SubViewport.new()
+	vp.name = name
+	vp.own_world_3d = true
+	vp.size = size
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	cam.size = rect.size.y
+	cam.near = 1.0
+	cam.far = 20.0
+	cam.transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(rect.get_center().x, 10.0, rect.get_center().y))
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.WHITE
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	cam.environment = env
+	vp.add_child(cam)
+	return vp
+
+
+## A flat quad over `rect` at y = 0 drawn with `shader` and `params`.
+static func _rect_quad(rect: Rect2, shader: Shader, params: Dictionary) -> MeshInstance3D:
+	var plane := PlaneMesh.new()
+	plane.size = rect.size
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	for k: String in params:
+		mat.set_shader_parameter(k, params[k])
+	plane.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	mi.position = Vector3(rect.get_center().x, 0.0, rect.get_center().y)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## How close to the camera the baked hill shadow fades out (the real-time
+## sun shadow's reach), in metres.
+static func set_terrain_near(distance: float) -> void:
+	RenderingServer.global_shader_parameter_set("ground_terrain_near", distance)
 
 
 ## No shading until the next bake.
