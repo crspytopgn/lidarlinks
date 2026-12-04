@@ -67,6 +67,13 @@ const FORWARD_SKY_DEPTH := 1.2
 ## still keeps the club shaft's thin shadow (High and up, Forward+).
 const SUN_ANGLE := 0.35
 const SUN_NORMAL_BIAS := 0.8
+## The Compatibility renderer's (the browser build's) normal bias: at 0.8
+## its sun shadow fell on the ground that cast it, in thin lines across
+## every slope facing away from the sun (shadow acne; Michael on Safari:
+## "weird lines across the floor everywhere"). Shadow bias alone didn't
+## clear them; 2 does, and as the bias is scaled by each split's texel
+## size, the golfer's shadow still meets his feet in the near split.
+const COMPAT_SUN_NORMAL_BIAS := 2.0
 ## Where the sun's shadow splits end, as shares of the shadow distance
 ## (Godot's are 0.1, 0.2, 0.5): the first covers the golfer and the tee
 ## at about four times the detail.
@@ -266,6 +273,7 @@ func apply(settings: GraphicsSettings) -> void:
 	# splits' big texels, blurred the golfer's and the bag's shadows to a
 	# faint smudge, so the golfer looked pasted on the tee (2K25 pass 3).
 	sun.light_angular_distance = SUN_ANGLE if fwd and q >= GraphicsSettings.Quality.HIGH else 0.0
+	sun.shadow_normal_bias = SUN_NORMAL_BIAS if fwd else COMPAT_SUN_NORMAL_BIAS
 	sun.light_energy = PHOTO_SUN_ENERGY if photo else SUN_ENERGY
 	sun.light_color = Color(1.0, 0.94, 0.84) if photo else Color(1.0, 0.95, 0.86)
 	if photo:

@@ -98,7 +98,12 @@ static func next_look(s: GraphicsSettings) -> int:
 		GraphicsSettings.Look.PHOTOREAL, GraphicsSettings.Look.CINEMATIC, GraphicsSettings.Look.NATURAL:
 			return GraphicsSettings.Look.PERFORMANCE
 		GraphicsSettings.Look.PERFORMANCE:
-			return -1 if s.lean else GraphicsSettings.Look.PERFORMANCE
+			# A browser on a capable chip stops at Performance: its slow
+			# frames are a slow start (Safari compiling shaders), and the
+			# lean form, saved, kept it looking broken on every visit after.
+			if s.lean or GraphicsSettings.web_capable():
+				return -1
+			return GraphicsSettings.Look.PERFORMANCE
 	return -1
 
 

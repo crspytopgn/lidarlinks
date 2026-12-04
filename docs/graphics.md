@@ -47,8 +47,9 @@ Ultra and use a notch lighter soft-shadow filter.
     slow, old or small chips (`WebDevice.LEAN_GPUS`: Intel HD Graphics,
     small AMD APUs, old GeForces, old phone chips), two cores or 2 GB.
     Software rendering starts on Performance's lean form
-    (`GraphicsSettings.lean`: no 3D grass, the course's own trees, 60%
-    resolution, no cloud shade or swaying leaves).
+    (`GraphicsSettings.lean`: no 3D grass, the 3D trees' near level
+    (impostors past 35 m; the primitive "Classic" trees read as broken),
+    60% resolution, no cloud shade or swaying leaves).
   - Standard (Natural at Medium, grass 1, 3D trees near): middle chips
     (`WebDevice.STANDARD_GPUS`: Intel UHD, Iris Plus, Vega 8 to 11,
     GeForce MX) and every other built-in laptop graphics (Iris Xe, Intel
@@ -69,7 +70,13 @@ Ultra and use a notch lighter soft-shadow filter.
   5-second windows is still under 50 fps: Natural (or Photoreal) to
   Performance, then (under 30 fps) Performance to its lean form, with a
   message. A look the player picks in Settings (or the launcher) is never
-  changed.
+  changed. Browsers on the High tier (Apple's chips, desktop cards) stop at
+  Performance: their slow frames were a slow start (Safari building
+  shaders), and the saved lean form kept them looking broken on every
+  visit; one already stepped there goes back to its own look on load.
+- In Compatibility (the browser) the sun's shadow normal bias is 2, not
+  Forward+'s 0.8 (`Scenery.COMPAT_SUN_NORMAL_BIAS`): at 0.8 the ground
+  shadowed itself in thin lines across every slope (shadow acne).
 - Before the round's loading card lifts, a hidden camera looks all round
   the tee and at the green a frame each (`GolfRound._warm_shaders`), so
   the driver builds every shader the hole shows behind the card rather

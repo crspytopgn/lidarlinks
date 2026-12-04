@@ -309,7 +309,10 @@ func apply_look(which: int) -> void:
 	trees = 1 if which == Look.PERFORMANCE else (3 if quality >= Quality.ULTRA else 2)
 	if which == Look.PERFORMANCE and lean:
 		grass = 0
-		trees = 0
+		# The 3D trees' near level (impostors past 35 m), not the classic
+		# primitive cones and balls: those read as broken, not lean
+		# (Michael on Safari: "trees generally look awful... weird").
+		trees = 1
 		render_scale = 0.6
 		sharpen = 1
 		foliage_wind = false
@@ -440,6 +443,13 @@ static func _load_saved(path: String) -> GraphicsSettings:
 		if which == Look.PERFORMANCE and OS.has_feature("web"):
 			which = detect_look()
 		s.apply_look(which)
+		return s
+	if s.auto_look and s.lean and web_capable() and not detect_lean():
+		# A browser on a capable chip (an Apple M chip, a desktop card)
+		# that FrameWatch once stepped to the lean form, before it stopped
+		# doing that there (FrameWatch.next_look): back to its own look.
+		s.lean = false
+		s.apply_look(detect_look())
 		return s
 	s.lighting = clampi(int(cfg.get_value(SECTION, "lighting", s.lighting)), Lighting.CLASSIC, Lighting.PHOTOREAL)
 	s.upscaler = clampi(int(cfg.get_value(SECTION, "upscaler", s.upscaler)), Upscaler.OFF, Upscaler.FSR2)
