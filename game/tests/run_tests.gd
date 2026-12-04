@@ -853,6 +853,10 @@ func _test_quick_pace(meter: SwingMeter, roll: PackedFloat32Array) -> void:
 	cam.quick = true
 	_check(cam._fly_seconds() < slow_fly and cam._fly_seconds() >= 2.5,
 			"a Quick hole flyover is shorter (%.1f s, was %.1f s)" % [cam._fly_seconds(), slow_fly])
+	cam.hole_out_view(Vector3(0, 0, 50), Vector3(0, 0, 1))
+	_check(cam.outro_active() and cam._outro_pos.z < 50.0 and cam._outro_pos.y > 3.0, "the hole-out view stands back and up from the hole")
+	cam.aim(Vector3.ZERO, Vector3(0, 0, 1), false)
+	_check(not cam.outro_active(), "the next aim ends the hole-out view")
 	cam.free()
 	var quick_run := LinksPowerStroke.Run.new(LinksPowerStroke.Mode.PUTT, true)
 	_check(quick_run.pos == LinksPowerStroke.SNAP, "a Quick putt starts on the snap line")

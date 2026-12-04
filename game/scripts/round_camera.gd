@@ -135,6 +135,7 @@ const FLY_EASE_OUT := 0.35
 
 ## Snaps behind the ball, looking down the aim line `dir` (flat, unit).
 func aim(ball: Vector3, dir: Vector3, putting: bool, reach := 0.0) -> void:
+	_outro = false
 	_shot = null
 	if base_fov > 0.0:
 		fov = base_fov  # the TV long lens (zoom_fov) is only for the shot
@@ -183,6 +184,7 @@ static func lens_factor(fov_degrees: float) -> float:
 
 ## Stands at `pos` looking at `look`, for reading a putt (GreenRead.View).
 func look_from(pos: Vector3, look: Vector3) -> void:
+	_outro = false
 	_shot = null
 	if flying():
 		end_flyover()
@@ -249,6 +251,7 @@ static func _angle_below(from: Vector3, to: Vector3) -> float:
 ## Starts following a shot. `pin` and `putting` steer the broadcast cameras;
 ## `variant` picks between their alternatives (replays pass a new one).
 func follow(shot: ShotResult, pin := Vector3.ZERO, putting := false, variant := -1) -> void:
+	_outro = false
 	_shot = shot
 	_cut_to_landing = false
 	_landing_time = -1.0
@@ -270,6 +273,9 @@ func follow(shot: ShotResult, pin := Vector3.ZERO, putting := false, variant := 
 func update(delta: float, t: float, ball: Vector3) -> void:
 	if flying():
 		_update_flyover(delta)
+		return
+	if _outro:
+		_update_outro(delta)
 		return
 	# Until the club meets the ball (t still 0) the view holds the address
 	# framing: looking down at the ball the moment the downswing began
@@ -322,6 +328,53 @@ func update(delta: float, t: float, ball: Vector3) -> void:
 ## The TV long lens's field of view (degrees) for a ball `distance` metres
 ## away, from the player's `base` lens: ZOOM_FRAME_M of picture height at
 ## the ball, within the limits above.
+## The hole-out view (Broadcast): once the hole is over the camera eases up
+## and back off the green, as TV leaves a hole on a wide shot of the green
+## and the crowd. The putting camera used to stay where it was, low behind
+## the golfer, with the scorecard over a close-up of his trousers.
+const OUTRO_BACK := 12.0
+const OUTRO_SIDE := 3.0
+const OUTRO_UP := 5.0
+const OUTRO_LOOK_BEYOND := 10.0
+const OUTRO_RATE := 0.7  ## per second: a slow, smooth crane
+
+var _outro := false
+var _outro_pos := Vector3.ZERO
+var _outro_look := Vector3.ZERO
+
+
+## Starts the hole-out view of `pin`, the last putt having come along `dir`.
+func hole_out_view(pin: Vector3, dir: Vector3) -> void:
+	if flying():
+		return
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	flat = flat.normalized() if flat.length() > 0.01 else -global_basis.z
+	var side := flat.cross(Vector3.UP)
+	# High behind the line, looking on past the hole, so the flag and the
+	# cup sit in the lower part of the picture below the scorecard, with
+	# the green, the crowd and the stands round it.
+	_outro_look = pin + flat * OUTRO_LOOK_BEYOND + Vector3.UP
+	_outro_pos = _above_ground(pin - flat * OUTRO_BACK + side * OUTRO_SIDE + Vector3.UP * OUTRO_UP)
+	_outro = true
+	_shot = null
+	director = null
+	if base_fov > 0.0:
+		fov = base_fov
+
+
+func outro_active() -> bool:
+	return _outro
+
+
+func _update_outro(delta: float) -> void:
+	var k := 1.0 - exp(-minf(delta, 0.1) * OUTRO_RATE)
+	position = position.lerp(_outro_pos, k)
+	_look_now = _look_now.lerp(_outro_look, k * 1.6)
+	_look = _outro_look
+	if (_look_now - position).length() > 0.1:
+		look_at(_look_now)
+
+
 ## The ball camera tilts up after a high ball at most this share of half
 ## the frame's height: straight after the strike it is still low by the
 ## golfer, and an approach climbing 25 m filled the frame with plain sky
