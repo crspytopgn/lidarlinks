@@ -241,12 +241,12 @@ func _check_stored() -> void:
 		"ready":
 			_prepare()
 		"reconnect":
-			_status.text = "Your browser needs your OK to read your game files again."
-			_set_buttons([
+			_status.text = ("Kettle Hollow and the other built-in courses are ready. For your Links 2003 courses, "
+				+ "press Use my game files: your browser asks for your OK to read them again.")
+			_set_buttons(home_menu([
 				["Use my game files", _reconnect],
 				["Load different files...", _pick.bind(false)],
-				["Play the built-in course", _play_placeholders],
-			])
+			], _online_items(), _home_actions()))
 		_:
 			_ask_for_files()
 
@@ -257,23 +257,47 @@ func _ask_for_files(problem := "") -> void:
 	if not _web.remembers():
 		text += " This browser can't remember them, so you'll pick them again next time (it only takes a moment)."
 	_status.text = text if problem.is_empty() else problem + "\n\n" + text
-	_set_buttons([
-		["Play now", _play_placeholders],
-		["Daily round", _play_daily],
-		["Play a round", _setup_placeholders],
-	] + _online_items() + [
+	_set_buttons(home_menu([
 		["Load disc images...", _pick.bind(false)],
 		["Load a game folder...", _pick.bind(true)],
-		["Tour event", _open_tour_event],
-		["Career", _open_career],
-		["Tournament", _open_tournament],
-		["Course designer", _open_designer],
-		["Courses", _open_courses],
-		["Select golfer", _open_golfer_select],
-		["Players", _open_players],
-		["Stats", _open_stats],
-		["Settings", _open_settings],
-	])
+	], _online_items(), _home_actions()))
+
+
+## The menu before the player's Links 2003 files are open (browser, or a
+## desktop with no game folder): the whole game, with `files` (the buttons
+## for those files) after the ways to play. The "Your browser needs your OK" screen once showed only its file
+## buttons and "Play the built-in course", so a returning Chrome or Edge
+## player saw no way to pick a course, build one or start a career, and the
+## online check then added Play online and Leaderboard as the only tiles.
+static func home_menu(files: Array, online: Array, actions: Dictionary) -> Array:
+	var items: Array = []
+	for label: String in ["Play now", "Daily round", "Play a round"]:
+		items.append([label, actions[label]])
+	items += online
+	for label: String in ["Tour event", "Career", "Tournament", "Real course", "Course designer"]:
+		items.append([label, actions[label]])
+	items += files
+	for label: String in ["Courses", "Select golfer", "Players", "Stats", "Settings"]:
+		items.append([label, actions[label]])
+	return items
+
+
+func _home_actions() -> Dictionary:
+	return {
+		"Play now": _play_placeholders,
+		"Daily round": _play_daily,
+		"Play a round": _setup_placeholders,
+		"Tour event": _open_tour_event,
+		"Career": _open_career,
+		"Tournament": _open_tournament,
+		"Real course": _open_real_course,
+		"Course designer": _open_designer,
+		"Courses": _open_courses,
+		"Select golfer": _open_golfer_select,
+		"Players": _open_players,
+		"Stats": _open_stats,
+		"Settings": _open_settings,
+	}
 
 
 func _reconnect() -> void:
@@ -373,7 +397,7 @@ Saved round: %s." % SavedRound.describe()
 	items.append(["Tour event", _open_tour_event])
 	items.append(["Career", _open_career])
 	items.append(["Tournament", _open_tournament])
-	items += extra + [["Select golfer", _open_golfer_select], ["Players", _open_players], ["Stats", _open_stats], ["Courses", _open_courses], ["Course designer", _open_designer], ["Settings", _open_settings]]
+	items += extra + [["Select golfer", _open_golfer_select], ["Players", _open_players], ["Stats", _open_stats], ["Courses", _open_courses], ["Real course", _open_real_course], ["Course designer", _open_designer], ["Settings", _open_settings]]
 	if not OS.has_feature("web"):
 		items.append(["Quit", get_tree().quit])
 	_set_buttons(items)
@@ -927,22 +951,7 @@ func _show_desktop_choice() -> void:
 	# No developer paths on the front page (2K25 quality pass): the folder
 	# picker and docs/ explain the extracted-disc route.
 	_status.text = "Kettle Hollow is ready. Add your Links 2003 game folder to play the original courses too."
-	_set_buttons([
-		["Play now", _play_placeholders],
-		["Daily round", _play_daily],
-		["Play a round", _setup_placeholders],
-	] + _online_items() + [
-		["Choose game folder...", _choose_folder],
-		["Tour event", _open_tour_event],
-		["Career", _open_career],
-		["Tournament", _open_tournament],
-		["Course designer", _open_designer],
-		["Courses", _open_courses],
-		["Select golfer", _open_golfer_select],
-		["Players", _open_players],
-		["Stats", _open_stats],
-		["Settings", _open_settings],
-	])
+	_set_buttons(home_menu([["Choose game folder...", _choose_folder]], _online_items(), _home_actions()))
 
 
 func _choose_folder() -> void:
@@ -981,6 +990,14 @@ static func _folder_ok(path: String) -> bool:
 
 func _start() -> void:
 	SceneFade.change_scene(get_tree(), MAIN_SCENE, SceneFade.round_message())
+
+
+## Real course: the designer with its real-course search open.
+func _open_real_course() -> void:
+	if _busy:
+		return
+	CourseDesigner.open_real = true
+	_open_designer()
 
 
 ## Opens the course designer on the last course designed, if any.

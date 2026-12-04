@@ -21,7 +21,8 @@ const TILES := {
 	"Tour event": ["tournament", "72 holes against the pros"],
 	"Career": ["career", "Tours, cuts, prize money"],
 	"Tournament": ["tournament", "Build your own event"],
-	"Course designer": ["designer", "Make your own course"],
+	"Real course": ["designer", "Build any real course by name"],
+	"Course designer": ["designer", "Draw your own course"],
 }
 ## Menu items that go in the top bar instead.
 const NAV := ["Select golfer", "Courses", "Players", "Stats", "Settings", "Quit"]

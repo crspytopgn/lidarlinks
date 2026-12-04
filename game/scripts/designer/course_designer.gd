@@ -29,6 +29,9 @@ const DASH := 3.0  ## metres
 
 ## The course the designer opens with (the last one saved or played).
 static var last_path := ""
+## Set by the main menu's "Real course" tile: the designer opens with the
+## real-course search (type a club's name) already showing.
+static var open_real := false
 
 var course: DesignedCourse
 var terrain: DesignedTerrain
@@ -142,6 +145,9 @@ func _ready() -> void:
 		_set_course(DesignedCourse.starter(), "")
 		_unsaved = true
 	_set_status("Welcome to the course designer. Pick a tool on the left; hover a tool for what it does.")
+	if open_real:
+		open_real = false
+		_real.open()
 
 
 # --- Course ---------------------------------------------------------------------
