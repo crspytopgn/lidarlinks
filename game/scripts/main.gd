@@ -1241,7 +1241,7 @@ func play_shot(power: float, accuracy: float, monitor: OpenConnect.Launch = null
 	_strike_sound = {"club": club, "lie": lie, "power": power}
 	if is_pure_strike(power, accuracy, club.is_putter, _chip, monitor != null or (round_setup != null and round_setup.is_computer(shooter))):
 		_strike_sound["power"] = 1.15  # flushed: the strike rings out, nothing on screen
-	_launch_wait = (golfer.putt_impact_delay() if club.is_putter else golfer.impact_delay()) if golfer and not struck else 0.0
+	_launch_wait = _impact_wait(club.is_putter) if not struck else 0.0
 	if _launch_wait <= 0.0:
 		sounds.play_detail(&"hit", _strike_sound)
 	shot_from = ball_at
@@ -2998,6 +2998,30 @@ static func _pad_held(button: JoyButton) -> bool:
 		if Input.is_joy_button_pressed(pad, button):
 			return true
 	return false
+
+
+## A rig that signals `struck` is given this long past its impact_delay as
+## a fallback: the ball leaves on the frame it draws the face on the ball.
+const STRIKE_SLACK := 0.25
+
+
+## Seconds the ball waits for the club to come down to it.
+func _impact_wait(putting: bool) -> float:
+	if golfer == null:
+		return 0.0
+	var wait := golfer.putt_impact_delay() if putting else golfer.impact_delay()
+	if wait > 0.0 and golfer.strikes():
+		if not golfer.struck.is_connected(_on_golfer_struck):
+			golfer.struck.connect(_on_golfer_struck.bind(golfer))
+		wait += STRIKE_SLACK
+	return wait
+
+
+## The golfer's club face is on the ball this frame: it leaves now (the
+## next frame's flight starts from here).
+func _on_golfer_struck(rig: GolferRig) -> void:
+	if rig == golfer and _launch_wait > 0.0:
+		_launch_wait = minf(_launch_wait, 1e-6)
 
 
 ## Counts down the club's way to the ball; true while the ball still waits.
@@ -4909,7 +4933,11 @@ func _tee_gap() -> float:
 	if lie != Surface.Type.TEE or not (state == State.AIM or state == State.COMPUTER) \
 			or _ball_base.distance_to(ball_at) > 0.01 or clubs.is_empty():
 		return 0.0
-	var club := clubs[club_index]
+	return tee_gap_for(clubs[club_index])
+
+
+## How far `club`'s ball sits up on its tee peg.
+static func tee_gap_for(club: Club) -> float:
 	if club.is_putter:
 		return 0.0
 	match SoundBank.club_kind(club):
@@ -5059,7 +5087,7 @@ func _place_golfer() -> void:
 	# The bag first: at a new ball the golfer takes his club out of it.
 	_place_stand_bag()
 	golfer.set_bag(stand_bag if stand_bag != null and stand_bag.visible else null)
-	golfer.set_teed(lie == Surface.Type.TEE)
+	golfer.set_teed(lie == Surface.Type.TEE, tee_gap_for(clubs[club_index]) if lie == Surface.Type.TEE else 0.0)
 	# Quick pace: straight over the ball, as in Links 2003. The full routine
 	# (club from the bag, tee up, setup, putt read) ran 10 to 20 s a shot,
 	# for the player and for every computer golfer, who waited it out.
@@ -5477,7 +5505,7 @@ func start_replay() -> bool:
 	if golfer:
 		golfer.play(&"putt" if putting else &"swing")
 		golfer.watch(ball, 0.7 if putting else 0.3)
-	_launch_wait = (golfer.putt_impact_delay() if putting else golfer.impact_delay()) if golfer else 0.0
+	_launch_wait = _impact_wait(putting)
 	if _launch_wait <= 0.0:
 		sounds.play_detail(&"hit", _strike_sound)
 	return true

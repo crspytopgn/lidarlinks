@@ -232,6 +232,8 @@ func _push_occluders(caps: Array) -> void:
 ## at rest and over 20 cm mid-swing: the body's shading slid off the limbs
 ## and jumped as the IK took hold.
 func _on_skeleton_updated() -> void:
+	if _skeleton.has_meta(&"probing"):
+		return  # FreeGolfer.fit_strike posing the skeleton, not a frame
 	if not occluded.is_empty():
 		_caps_local = _local_occluders()
 		_push_occluders(_to_world(_caps_local))
