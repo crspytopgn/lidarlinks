@@ -970,6 +970,32 @@ func _test_scorecard() -> void:
 	_check(panel._support.visible, "scorecard: Support line on the final card")
 	panel.show_round(scoring, "Test")
 	_check(not panel._support.visible, "scorecard: Support line goes when the card is redrawn")
+	# The TV card rings a birdie and boxes a bogey; the paper card colours them.
+	var tvcard := Scorecard.new([4, 4, 3] as Array[int])
+	tvcard.record(0, 3)
+	tvcard.record(1, 5)
+	tvcard.record(2, 3)
+	panel.show_card(tvcard, "Test")
+	var birdie := panel._grid.get_child(11) as Label
+	var bogey := panel._grid.get_child(12) as Label
+	var par_cell := panel._grid.get_child(13) as Label
+	var ring := birdie.get_theme_stylebox("normal") as StyleBoxFlat
+	var box := bogey.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(birdie.text == "3" and ring != null and ring.corner_radius_top_left > 10 and ring.border_width_top > 0, "scorecard: TV card rings a birdie")
+	_check(bogey.text == "5" and box != null and box.corner_radius_top_left < 6, "scorecard: TV card boxes a bogey")
+	_check(not par_cell.has_theme_stylebox_override("normal"), "scorecard: a par is unmarked")
+	_check(panel._title.text == "TEST", "scorecard: TV title in capitals")
+	panel.paper = true
+	panel.show_card(tvcard, "Test")
+	_check(not (panel._grid.get_child(11) as Label).has_theme_stylebox_override("normal"), "scorecard: paper card has no rings")
+	_check(panel._title.text == "Test", "scorecard: paper title as written")
+	# The putt's card leaves out carry and height.
+	var rows := BroadcastOverlay.shot_card_rows({"putt": "12 ft", "carry": "-", "roll": "-", "total": "12 ft", "height": "-", "lie": "In the hole", "to_pin": "-"})
+	_check(rows.size() == 3 and rows[0] == ["PUTT", "12 ft"] and rows[2] == ["LIE", "In the hole"], "shot card: putt rows %s" % [rows])
+	_check(BroadcastOverlay.shot_card_rows({"carry": "201 yd", "roll": "12 yd", "total": "213 yd", "height": "90 ft", "lie": "Fairway", "to_pin": "150 yd"}).size() == 6, "shot card: full shot rows")
+	# Menu tile names step down to fit.
+	_check(MenuHome.fit_size("PLAY", 200.0) == 30, "menu tile: short name keeps its size")
+	_check(MenuHome.fit_size("COURSE DESIGNER", 170.0) < 30, "menu tile: long name steps down")
 	_check(Support.URL.begins_with("https://ko-fi.com/"), "support: Ko-fi page")
 	var seen := "user://test_support.cfg"
 	DirAccess.remove_absolute(seen)

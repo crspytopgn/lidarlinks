@@ -199,6 +199,8 @@ func set_broadcast(on: bool, tour_on := false) -> void:
 	overlay.tour = on and tour_on
 	tour.visible = on and tour_on
 	info.visible = not on and art == null
+	# The TV scorecard with the broadcast graphics, the paper one in Classic.
+	scorecard.paper = not on
 	for bar in _bars:
 		bar.visible = false
 	_show_classic()
