@@ -300,12 +300,15 @@ jobs:
           path: ${{ runner.temp }}/launcher-templates
 
       - name: Launcher tests
+        # They take seconds; a Godot hang here once held main's deploy and
+        # release for hours (the job has no limit of its own).
+        timeout-minutes: 10
         run: |
           # Godot 4.4.1 sometimes segfaulted on a first headless import of the
-          # launcher's fonts (main run 557 too); the tests below still have to
-          # pass, so one more try is safe.
-          ~/godot/godot --headless --path launcher --import || ~/godot/godot --headless --path launcher --import
-          ~/godot/godot --headless --path launcher -s res://tests/run_tests.gd 2>&1 | tee launcher-tests.log
+          # launcher's fonts (main run 557 too), and 4.7.2 once hung there; the
+          # tests below still have to pass, so one more try is safe.
+          timeout 120 ~/godot/godot --headless --path launcher --import || timeout 120 ~/godot/godot --headless --path launcher --import
+          timeout 240 ~/godot/godot --headless --path launcher -s res://tests/run_tests.gd 2>&1 | tee launcher-tests.log
           if grep -E "SCRIPT ERROR|Parse Error|Compile Error|Failed to load script" launcher-tests.log; then exit 1; fi
           grep -q "LAUNCHER TESTS PASSED" launcher-tests.log
 
