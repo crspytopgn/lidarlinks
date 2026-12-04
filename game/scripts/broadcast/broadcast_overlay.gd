@@ -326,7 +326,7 @@ func _process(delta: float) -> void:
 ## the screen's size, the key hints' top (the HUD's), the detail fold.
 var _drawn_sig: Array = []
 func _redraw_signature() -> Array:
-	return [size, hints_top, tour, _aiming, detail_pinned, _replay, _cam_tag, _caption, pip.visible,
+	return [size, hints_top, tour, _aiming, detail_pinned, _replay, _cam_tag, _caption, pip != null and pip.visible,
 		detail() if _detail_t < DETAIL_S + DETAIL_FADE + 0.1 else 0.0,
 		_lower_t >= 0.0, _card_t >= 0.0, _hole_t >= 0.0, _wipe_t >= 0.0, _caption_t >= 0.0]
 
@@ -394,7 +394,7 @@ func _draw_pieces() -> void:
 		_draw_lower_third()
 	if _caption_t >= 0.0 and not _caption.is_empty():
 		_draw_caption()
-	if pip.visible:
+	if pip != null and pip.visible:
 		_draw_pip_frame()
 	if not _cam_tag.is_empty() and not _replay:
 		_tag(Vector2(TourGraphics.RAIL_W + 24.0 if tour else 16.0, size.y - TICKER_H - 44.0), _cam_tag.to_upper(), false)
