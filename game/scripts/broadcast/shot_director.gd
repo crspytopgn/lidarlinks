@@ -255,6 +255,11 @@ func standing(t: float) -> bool:
 	return cam == Cam.BEHIND or cam == Cam.SIDE or cam == Cam.LANDING or cam == Cam.PIN
 
 
+## True while the ball camera (Cam.FOLLOW) is live.
+func follows(t: float) -> bool:
+	return cut_cams[cut_index(t)] == Cam.FOLLOW
+
+
 ## Name of the live camera for the on-screen tag ("" for the plain ones).
 func cam_name(t: float) -> String:
 	return CAM_NAMES[cut_cams[cut_index(t)]]

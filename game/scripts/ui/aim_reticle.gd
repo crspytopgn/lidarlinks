@@ -11,6 +11,8 @@ const ARM := 9.0
 const GAP := 4.0
 const LINE := Color(1, 1, 1, 0.9)
 const SHADE := Color(0, 0, 0, 0.45)
+## Above this share of the screen height the label sits over the crosshair.
+const LABEL_ABOVE_SHARE := 0.22
 
 var _at := Vector2.ZERO
 var _label := ""
@@ -62,5 +64,11 @@ func _draw() -> void:
 	var fs := 14
 	var tw := _font.get_string_size(_label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var tp := _at + Vector2(-tw * 0.5, GAP + ARM + 20.0)
+	if _at.y < size.y * LABEL_ABOVE_SHARE:
+		# High in the frame the label went under the shot detail bar that
+		# spreads across the top as the player steps up: it goes above.
+		tp.y = _at.y - GAP - ARM - 10.0
+		if tp.y < fs + 2.0:
+			tp = _at + Vector2(GAP + ARM + 8.0, 5.0)  # at the very top: beside it
 	draw_string(_font, tp + Vector2(1, 1), _label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, SHADE)
 	draw_string(_font, tp, _label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, LINE)

@@ -2422,6 +2422,9 @@ func _test_graphics_settings() -> void:
 	_check(RoundCamera.zoom_fov(50.0, 10.0) == 50.0, "long lens: the player's lens on a ball close by")
 	_check_near(RoundCamera.zoom_fov(50.0, 60.0), rad_to_deg(2.0 * atan(13.0 / 60.0)), 1e-3, "long lens: 26 m of picture at 60 m")
 	_check(RoundCamera.zoom_fov(50.0, 1000.0) == 15.0 and RoundCamera.zoom_fov(25.0, 1000.0) == 9.0, "long lens: no narrower than its limits")
+	var capped := RoundCamera.cap_look_up(Vector3.ZERO, Vector3(0, 30, 10), deg_to_rad(20.0))
+	_check_near(capped.y, tan(deg_to_rad(20.0)) * 10.0, 1e-4, "ball cam: tilts up no further than its cap")
+	_check(RoundCamera.cap_look_up(Vector3.ZERO, Vector3(0, 1, 10), deg_to_rad(20.0)) == Vector3(0, 1, 10), "ball cam: a low ball is looked at as it is")
 	var path := "user://test_settings.cfg"
 	var cfg := ConfigFile.new()
 	cfg.set_value("game", "folder", "/somewhere")
@@ -3033,6 +3036,14 @@ func _test_gallery() -> void:
 		var drop := g.stand_relief(in_stand, hole.pin)
 		_check(drop != Vector3.INF and g.stand_relief(drop, hole.pin) == Vector3.INF, "a ball in the grandstand is dropped clear of it")
 		_check(drop == Vector3.INF or Vector2(drop.x - hole.pin.x, drop.z - hole.pin.z).length() >= Vector2(in_stand.x - hole.pin.x, in_stand.z - hole.pin.z).length() - 1e-3, "and no nearer the hole")
+		# Behind the stand, with it between the ball and the flag: relief
+		# round the hole at the same distance, to a clear view of the flag.
+		var behind: Vector3 = spot[0] - (spot[1] as Vector3) * (Gallery.stand_depth() + 6.0)
+		behind.y = hole.terrain.height_at(behind.x, behind.z)
+		if not g.stand_sight_clear(behind, hole.pin):
+			var sight_drop := g.stand_relief(behind, hole.pin)
+			_check(sight_drop != Vector3.INF and g.stand_sight_clear(sight_drop, hole.pin), "a stand in the line of sight gives relief to a clear view")
+			_check(sight_drop == Vector3.INF or absf(Vector2(sight_drop.x - hole.pin.x, sight_drop.z - hole.pin.z).length() - Vector2(behind.x - hole.pin.x, behind.z - hole.pin.z).length()) < 0.05, "at the same distance from the hole")
 		var through := g.camera_blockers.segment_hit(in_stand + Vector3(0, 3, 0) + (spot[1] as Vector3) * 8.0, in_stand + Vector3(0, 3, 0))
 		_check(not through.is_empty(), "the grandstand is solid")
 	var tee_stand := Gallery.tee_stand_spot(hole, hole.pin)
@@ -6865,6 +6876,15 @@ func _test_broadcast_pieces() -> void:
 	var wet := ShotResult.new()
 	wet.outcome = ShotResult.Outcome.WATER
 	_check(Commentary.pick(wet, Surface.Type.WATER, false, 50.0, 150.0, rng)[1] == Commentary.Crowd.GROAN, "water groans")
+	var rolled_putt := ShotResult.new()
+	_check(Commentary.PUTT.has(Commentary.pick(rolled_putt, Surface.Type.GREEN, true, 0.6, 12.0, rng)[0]), "lag putt: good pace")
+	_check(Commentary.PUTT_LONG.has(Commentary.pick(rolled_putt, Surface.Type.GREEN, true, 4.0, 10.0, rng, true)[0]), "putt well past: too firm")
+	_check(Commentary.PUTT_SHORT.has(Commentary.pick(rolled_putt, Surface.Type.GREEN, true, 4.0, 10.0, rng, false)[0]), "putt well short: left short")
+	var by_cup := ShotResult.new()
+	by_cup.points = PackedVector3Array([Vector3(0, 0, -1), Vector3(0.02, 0, 1)])
+	_check(Commentary.lipped(by_cup, Vector3.ZERO) and not Commentary.lipped(by_cup, Vector3(0.3, 0, 0)), "lip-out: the line crossed the cup")
+	_check(Commentary.NEAR_SHORT.has(Commentary.pick(rolled_putt, Surface.Type.GREEN, true, 0.25, 6.0, rng)[0]), "a foot short is no lip-out")
+	_check(Commentary.PUTT_OFF.has(Commentary.pick(rolled_putt, Surface.Type.FAIRWAY, true, 10.0, 19.0, rng, true)[0]), "putt off the green")
 
 	# Golfer voice lines, by what the shot did.
 	_check(GolferVoice.event_for(wet, Surface.Type.WATER, false, false, 4, 2, 50.0, 150.0, false) == "In Water", "voice: water")

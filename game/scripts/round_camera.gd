@@ -36,6 +36,14 @@ const AIM_MAX_LIFT := 1.5
 ## at least DOWNHILL_DROP below the ball lets the camera climb this far.
 const AIM_DOWNHILL_LIFT := 4.0
 const DOWNHILL_DROP := 4.0
+## Only from such a shelf: the ground this far down the line must already
+## lie SHELF_DROP below the ball. A ball in the rough just short of a crest
+## on a downhill hole (Kettle Hollow's 1st after a short drive) has a target
+## far below too, but the crest is in front of it: climbing 4 m there gave a
+## steep look down on the top of the golfer's cap with the horizon at the
+## very top of the frame, so it keeps the low view and says BLIND.
+const SHELF_AHEAD := 20.0
+const SHELF_DROP := 1.0
 const AIM_FRAME_FOV := 50.0  ## framing over a rise assumes at most this vertical field of view
 const PUTT_LOOK_AHEAD := 6.0
 ## Shots that carry further than this get the landing view.
@@ -191,7 +199,7 @@ func _aim_over_rise(ball: Vector3, dir: Vector3, start: Vector3, target: Vector3
 	var feet := ball + Vector3.UP * 0.1
 	var pos := start
 	var cleared := false
-	var max_lift := AIM_DOWNHILL_LIFT if target.y < ball.y - DOWNHILL_DROP else AIM_MAX_LIFT
+	var max_lift := AIM_DOWNHILL_LIFT if on_shelf(ball, dir, target) else AIM_MAX_LIFT
 	var steps := 3 if max_lift <= AIM_MAX_LIFT else 6
 	for step in range(1, steps + 1):
 		var lift := max_lift * step / float(steps)
@@ -220,6 +228,16 @@ func _aim_over_rise(ball: Vector3, dir: Vector3, start: Vector3, target: Vector3
 	_look_now = _look
 	look_at(_look_now)
 	return true
+
+
+## Whether the ball sits on a shelf above a downhill target: the target at
+## least DOWNHILL_DROP below, and the ground already falling away just in
+## front of the ball (not a crest still to climb).
+func on_shelf(ball: Vector3, dir: Vector3, target: Vector3) -> bool:
+	if target.y >= ball.y - DOWNHILL_DROP:
+		return false
+	var ahead := ball + Vector3(dir.x, 0.0, dir.z).normalized() * SHELF_AHEAD
+	return _ground(ahead) < ball.y - SHELF_DROP
 
 
 ## Angle below the horizontal from `from` to `to`, radians.
@@ -262,6 +280,8 @@ func update(delta: float, t: float, ball: Vector3) -> void:
 		position = pose[0]
 		if struck:
 			_look = pose[1]
+			if director.follows(t):
+				_look = cap_look_up(position, _look, deg_to_rad(fov) * 0.5 * FOLLOW_MAX_TILT)
 			if pose[2]:
 				_look_now = _look
 		if base_fov > 0.0:
@@ -302,6 +322,26 @@ func update(delta: float, t: float, ball: Vector3) -> void:
 ## The TV long lens's field of view (degrees) for a ball `distance` metres
 ## away, from the player's `base` lens: ZOOM_FRAME_M of picture height at
 ## the ball, within the limits above.
+## The ball camera tilts up after a high ball at most this share of half
+## the frame's height: straight after the strike it is still low by the
+## golfer, and an approach climbing 25 m filled the frame with plain sky
+## for a second or more with no ground in it at all. The horizon now stays
+## in the foot of the frame and the ball rises to near its top.
+const FOLLOW_MAX_TILT := 0.55
+
+
+## `look` brought down so the view from `pos` tilts up no more than
+## `max_up` radians.
+static func cap_look_up(pos: Vector3, look: Vector3, max_up: float) -> Vector3:
+	var flat := Vector2(look.x - pos.x, look.z - pos.z).length()
+	if flat < 0.5:
+		return look
+	var top := pos.y + tan(max_up) * flat
+	if look.y <= top:
+		return look
+	return Vector3(look.x, top, look.z)
+
+
 static func zoom_fov(base: float, distance: float) -> float:
 	var want := rad_to_deg(2.0 * atan(ZOOM_FRAME_M * 0.5 / maxf(distance, 1.0)))
 	return clampf(want, maxf(base * ZOOM_MIN_SHARE, ZOOM_MIN_FOV), base)
