@@ -6889,6 +6889,12 @@ func _test_broadcast_pieces() -> void:
 	_check(Commentary.lipped(by_cup, Vector3.ZERO) and not Commentary.lipped(by_cup, Vector3(0.3, 0, 0)), "lip-out: the line crossed the cup")
 	_check(Commentary.NEAR_SHORT.has(Commentary.pick(rolled_putt, Surface.Type.GREEN, true, 0.25, 6.0, rng)[0]), "a foot short is no lip-out")
 	_check(Commentary.PUTT_OFF.has(Commentary.pick(rolled_putt, Surface.Type.FAIRWAY, true, 10.0, 19.0, rng, true)[0]), "putt off the green")
+	# Bare ground off the grass is named for what it is, and still plays as deep rough.
+	var off_grass := ShotResult.new()
+	_check(Commentary.BARE[Biome.DESERT].has(Commentary.pick(off_grass, Surface.Type.DEEP_ROUGH, false, 60.0, 150.0, rng, false, false, Biome.DESERT)[0]), "desert commentary off the grass")
+	_check(Commentary.ROUGH.has(Commentary.pick(off_grass, Surface.Type.DEEP_ROUGH, false, 60.0, 150.0, rng)[0]), "parkland deep rough stays rough")
+	_check(Biome.lie_name(Biome.TROPICAL, Surface.Type.DEEP_ROUGH) == "Lava" and Biome.lie_name(Biome.SNOW, Surface.Type.DEEP_ROUGH) == "Snow"
+		and Biome.lie_name(Biome.DESERT, Surface.Type.ROUGH) == "Rough" and Biome.lie_name(Biome.PARKLAND, Surface.Type.DEEP_ROUGH) == "Deep rough", "lie names by biome")
 
 	# Golfer voice lines, by what the shot did.
 	_check(GolferVoice.event_for(wet, Surface.Type.WATER, false, false, 4, 2, 50.0, 150.0, false) == "In Water", "voice: water")
