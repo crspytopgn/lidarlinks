@@ -13,6 +13,9 @@ const NEAR_SHORT := ["Stopped right on the edge.", "Just short. So close."]
 const NEAR_PAST := ["Just slid by the edge.", "So close. That was nearly in."]
 const STIFF := ["That's stiff! Tap-in range.", "Brilliant. Right at the flag.", "What a strike, that's close."]
 const GREEN := ["Safely on the green.", "That's found the putting surface.", "Good, solid approach."]
+## Just off the green: the shot card says Fringe, so the caption mustn't say
+## it found the putting surface.
+const FRINGE := ["Just on the fringe.", "On the edge of the green.", "Just off the putting surface."]
 const FAIRWAY_LONG := ["Big drive, splitting the fairway.", "Smashed, right down the middle.", "That's a great position."]
 const FAIRWAY := ["In the fairway.", "Nicely played.", "That'll do just fine."]
 const ROUGH := ["That's caught the rough.", "A bit wayward, into the long stuff.", "Not ideal, the lie could be tricky."]
@@ -71,8 +74,10 @@ static func pick(shot: ShotResult, rest_surface: int, putting: bool, to_pin_m: f
 	if to_pin_m < 3.0 and from_m > 25.0:
 		return [_one(STIFF, rng), Crowd.CHEER]
 	match rest_surface:
-		Surface.Type.GREEN, Surface.Type.FRINGE:
+		Surface.Type.GREEN:
 			return [_one(GREEN, rng), Crowd.POLITE]
+		Surface.Type.FRINGE:
+			return [_one(FRINGE, rng), Crowd.POLITE]
 		Surface.Type.FAIRWAY, Surface.Type.TEE:
 			if shot.carry_m > 230.0:
 				return [_one(FAIRWAY_LONG, rng), Crowd.POLITE]

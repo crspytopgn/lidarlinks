@@ -220,6 +220,10 @@ static func shot_card_rows(card: Dictionary) -> Array:
 	for r: Array in [["PUTT", "putt"], ["CARRY", "carry"], ["ROLL", "roll"], ["TOTAL", "total"], ["HEIGHT", "height"], ["LIE", "lie"], ["TO PIN", "to_pin"]]:
 		var v := str(card.get(r[1], ""))
 		if not v.is_empty() and v != "-":
+			# A putt's total is the putt itself: one row, not the same
+			# number twice.
+			if r[1] == "total" and v == str(card.get("putt", "")):
+				continue
 			rows.append([r[0], v])
 	return rows
 
