@@ -54,7 +54,7 @@ HEM_DARK = 0.72
 HEM_SMOOTH = 6.0  # texels (of 2048): gaussian on the new skin's edge
 CAP = 1.08  # a new forearm vertex at most this times the donor's radius
 OWN_LIFT = 140  # texels down a person's own bare forearm the cuff's shadow is lifted over
-REGIONS_SIZE = 2048  # the clothing mask's size for these people (the web caps it at 1024)
+REGIONS_SIZE = 1024  # the clothing mask's size (2048 went over the 1024 MB desktop video budget)
 CUFF_GAP = 150  # texels (of 2048) of cuff between the new skin and the hand, at most
 
 
