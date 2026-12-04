@@ -2597,7 +2597,7 @@ func _test_graphics_settings() -> void:
 	FrameWatch.step_down(auto)
 	_check(auto.look == GraphicsSettings.Look.PERFORMANCE and not auto.lean, "frame watch: Natural steps to Performance")
 	FrameWatch.step_down(auto)
-	_check(auto.look == GraphicsSettings.Look.PERFORMANCE and auto.lean and auto.grass == 0 and auto.trees == 0, "frame watch: then Performance's lean form")
+	_check(auto.look == GraphicsSettings.Look.PERFORMANCE and auto.lean and auto.grass == 0 and auto.trees == 1, "frame watch: then Performance's lean form, with the near 3D trees")
 	_check(FrameWatch.next_look(auto) < 0, "frame watch: nothing below lean")
 	var chosen := GraphicsSettings.new()
 	chosen.apply_look(GraphicsSettings.Look.NATURAL)
