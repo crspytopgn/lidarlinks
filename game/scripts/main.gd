@@ -553,6 +553,11 @@ func _warm_up() -> void:
 	if _warm_course != null and not _warm_course.holes.is_empty():
 		var order := s.hole_indices(_warm_course.holes.size())
 		var first := _warm_course.holes[clampi(order[0] if not order.is_empty() else 0, 0, _warm_course.holes.size() - 1)]
+		if broadcast and _warm_course.tournament and graphics.quality > GraphicsSettings.Quality.LOW:
+			# The crowd cards' people bake over the frames the ground takes
+			# to shape (or come from the copy kept by an earlier round),
+			# rather than after, while the loading card waits.
+			CrowdImpostors.prepare()
 		if first.terrain is DesignedTerrain:
 			var ground := first.terrain as DesignedTerrain
 			var n := ground.chunk_count()
