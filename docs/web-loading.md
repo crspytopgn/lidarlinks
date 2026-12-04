@@ -13,9 +13,9 @@ browser fetched the full 66 MB again, however little had changed.
 report). It rewrites the pack as the same files in a fixed order, cut into
 pieces under `pck/`, each named by a hash of its bytes:
 
-- a file of 512 KiB or more is a piece of its own;
-- smaller files share pieces by folder (`scripts/ui`, `.godot/imported`...),
-  up to 4 MiB each;
+- a file of 256 KiB or more is a piece of its own;
+- smaller files share pieces by folder and kind (`scripts/ui` .gdc, `.godot/imported` .ctex...),
+  up to 1 MiB each (imported models get new bytes from every fresh import, so they are kept apart from textures);
 - the pack's directory is a piece of its own, and its 112-byte header is
   written into `index.html`.
 

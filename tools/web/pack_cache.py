@@ -33,9 +33,11 @@ from pathlib import Path
 MAGIC = b"GDPC"
 ALIGN = 16
 # A file this big is a piece of its own; smaller files share pieces by
-# folder, each up to GROUP_MAX bytes.
-OWN_PIECE = 512 * 1024
-GROUP_MAX = 4 * 1024 * 1024
+# folder and kind, each up to GROUP_MAX bytes. Imported models (.scn) come
+# out of every fresh import with new bytes (Godot gives their parts new
+# ids), so they are kept apart from the textures, which don't.
+OWN_PIECE = 256 * 1024
+GROUP_MAX = 1024 * 1024
 PIECE_DIR = "pck"
 MARK_BEGIN = "<!-- lidarlinks-pack-cache -->"
 MARK_END = "<!-- /lidarlinks-pack-cache -->"
@@ -86,7 +88,8 @@ def read_pack(data: bytes) -> tuple[bytes, list[dict]]:
 
 def _group(path: str) -> str:
 	parts = path.replace("res://", "").split("/")
-	return "/".join(parts[:2]) if len(parts) > 2 else parts[0] if len(parts) > 1 else ""
+	folder = "/".join(parts[:2]) if len(parts) > 2 else parts[0] if len(parts) > 1 else ""
+	return folder + "|" + path.rsplit(".", 1)[-1]
 
 
 def plan_pieces(entries: list[dict]) -> list[list[dict]]:
