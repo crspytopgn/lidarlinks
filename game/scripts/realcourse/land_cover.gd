@@ -126,6 +126,9 @@ func tree_points(frame: GeoFrame, area: Rect2, seed_value := 1) -> PackedVector2
 	return out
 
 
+const POND_MIN_WIDTH := 14.0  ## metres: a land-cover pond's mean width (2 x area / perimeter) at least
+
+
 ## Ponds and lakes inside the course's area that the map leaves out
 ## (Fancourt's dam, Bandon's ponds): land cover water, away from `dry`
 ## (rings that must stay dry: fairways, greens, tees) and from water the
@@ -153,9 +156,22 @@ func pond_rings(frame: GeoFrame, area: Rect2, dry: Array[CourseShape], wet: Arra
 	clear_near(mask, cols, rows, origin, cell, dry, RES)
 	clear_near(mask, cols, rows, origin, cell, wet, 0.0)
 	var found := NativeGrass.from_mask(area, mask).rings()
+	var islands: Array = found["islands"]
 	for r: PackedVector2Array in found["rings"]:
-		if absf(RealCourseBuilder._ring_area(r)) >= min_area:
-			out.append(r)
+		var a := absf(RealCourseBuilder._ring_area(r))
+		if a < min_area:
+			continue
+		# Not a pond: water round land (the leftovers of a mapped river
+		# round a meander, whose outer ring took in the land and two holes
+		# at Celtic Manor), or a sliver along mapped water.
+		if islands.any(func(isle: PackedVector2Array) -> bool: return Geometry2D.is_point_in_polygon(isle[0], r)):
+			continue
+		var perimeter := 0.0
+		for k in r.size():
+			perimeter += r[k].distance_to(r[(k + 1) % r.size()])
+		if 2.0 * a / perimeter < POND_MIN_WIDTH:
+			continue
+		out.append(r)
 	return out
 
 
