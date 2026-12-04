@@ -6153,6 +6153,15 @@ func _test_menu_resume() -> void:
 	_check(boot_script.primary_button(["Play now", "Career", "Players"]) == 0, "menu: Enter plays, not Players")
 	_check(boot_script.primary_button(["Load disc images...", "Players", "Play a round"]) == 2, "menu: focus skips Players")
 	_check(boot_script.primary_button(["Players", "Settings"]) == -1, "menu: no play button, no focus")
+	var acts := {}
+	for label: String in ["Play now", "Daily round", "Play a round", "Tour event", "Career", "Tournament", "Real course", "Course designer", "Courses", "Select golfer", "Players", "Stats", "Settings"]:
+		acts[label] = func() -> void: pass
+	var reconnect_menu: Array = boot_script.home_menu([["Use my game files", acts["Courses"]]], [["Play online", acts["Courses"]]], acts)
+	var menu_labels: Array = reconnect_menu.map(func(item: Array) -> String: return item[0])
+	for label: String in ["Play now", "Play a round", "Career", "Real course", "Course designer", "Courses", "Use my game files", "Play online"]:
+		_check(menu_labels.has(label), "menu: the browser's file-permission screen still offers %s" % label)
+	_check(menu_labels.find("Play online") == menu_labels.find("Play a round") + 1, "menu: Play online after Play a round")
+	_check(boot_script.primary_button(menu_labels) == 0, "menu: Enter plays now on the browser menu")
 	# Built-in courses play in the browser without the player's game files.
 	for epic: String in PlaceholderCourseLoader.EPIC:
 		_check(not boot_script.from_picked_files(epic, {}), "web: built-in %s needs no game files" % epic)
