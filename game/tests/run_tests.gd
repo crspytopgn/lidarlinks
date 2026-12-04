@@ -174,6 +174,7 @@ func _process(_delta: float) -> bool:
 	_run("terrain_occlusion", _test_terrain_occlusion)
 	_run("swing_guide", _test_swing_guide)
 	_run("feet_on_slopes", _test_feet_on_slopes)
+	_run("strike_centred", _test_strike_centred)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PlayerProfiles.path))
 	if _failures > 0:
 		print("%d check(s) failed" % _failures)
@@ -4515,7 +4516,7 @@ func _test_free_golfer() -> void:
 	_check(t1 == FreeGolfer.tempo_of(PlayerLook.new()), "a look's tempo is the same every time")
 	_check(t1 >= FreeGolfer.TEMPO_MIN and t1 <= FreeGolfer.TEMPO_MAX and FreeGolfer.tempo_of(smooth) != t1,
 			"tempos are in range and differ by golfer (%.3f, %.3f)" % [t1, FreeGolfer.tempo_of(smooth)])
-	_check(is_equal_approx(golfer.impact_delay(), FreeGolfer.SWING_IMPACT / golfer.tempo)
+	_check(is_equal_approx(golfer.impact_delay(), golfer.impact_time(&"swing") / golfer.tempo)
 			and golfer.impact_delay() > 0.2 and golfer.putt_impact_delay() > golfer.impact_delay(),
 			"the ball waits for the club: swing %.2f s, putt %.2f s" % [golfer.impact_delay(), golfer.putt_impact_delay()])
 	# "Fore": a full shot (aim +z, so the golfer's right is -x) ending well
@@ -4550,7 +4551,7 @@ func _test_free_golfer() -> void:
 	_check(golfer.putt_impact_delay() < 0.05, "a stroked putt leaves at once (%.2f s)" % golfer.putt_impact_delay())
 	golfer.play(&"address")
 	golfer.play(&"putt")
-	_check(is_equal_approx(golfer.putt_impact_delay(), FreeGolfer.PUTT_IMPACT / golfer.tempo), "a putt from address waits for the putter")
+	_check(is_equal_approx(golfer.putt_impact_delay(), golfer.impact_time(&"putt") / golfer.tempo), "a putt from address waits for the putter")
 	golfer.play(&"address")
 	# GolferHands: a grip for the driver, iron and putter, the right hand a
 	# hand's width or so from the left; on for swings, off for the walk.
@@ -7935,3 +7936,69 @@ func _test_swing_guide() -> void:
 	_check_near(ms.target_height(), h30, 0.01, "the assistant's mark on the empty putting meter")
 	ms.free()
 	_check(is_equal_approx(MouseSwingControl.rect_in(screen, Rect2()).size.y, screen.y * MouseSwingControl.METER_SHARE), "with no room given it sits as before")
+
+
+## The club face's centre meets the ball's middle at impact, for the
+## default person and the Custom body, every club, on flat and sloping lies
+## (FreeGolfer.fit_strike). Before it, the ball met the face 3 to 10 cm in
+## toward the hosel, and with the ball below his feet the driver passed 12
+## cm over it. The moment is read as the game plays it: the clip at its
+## moment of impact, the address blends gone, every modifier run.
+func _test_strike_centred() -> void:
+	var custom := PlayerLook.default_look()
+	custom.person = ""
+	for look: PlayerLook in [PlayerLook.default_look(), custom]:
+		var golfer := FreeGolfer.create(look)
+		if golfer == null:
+			_check(false, "the golfer loads for the strike test")
+			return
+		golfer.walk_in = false
+		root.add_child(golfer)
+		var sk: Skeleton3D = golfer._skeleton
+		var club_bone := sk.find_bone("club")
+		var club_at := [Transform3D()]
+		var read := func() -> void: club_at[0] = sk.global_transform * sk.get_bone_global_pose(club_bone)
+		sk.skeleton_updated.connect(read)
+		for slope: Vector2 in [Vector2.ZERO, Vector2(0.0, 0.2), Vector2(0.0, -0.2), Vector2(0.2, 0.0)]:
+			var at := FreeGolfer.BALL
+			var ground := func(x: float, z: float) -> float: return slope.x * (x - at.x) + slope.y * (z - at.z)
+			golfer.set_ground(ground)
+			for club: Club in [_club("Dr"), _club("7i"), _club("Pt")]:
+				var lift := 0.025 if club.short_name == "Dr" else 0.0
+				golfer.set_teed(lift > 0.0, lift)
+				golfer.set_shot(club, 150.0)
+				golfer.play(&"address")
+				var kind := golfer.club_kind()
+				var clip: StringName = &"putt" if kind == "putter" else (&"swing_iron" if kind == "iron" else &"swing")
+				golfer._play(clip, 0.0, 1.0)
+				golfer._player.speed_scale = 0.0
+				OS.delay_msec(300)  # GolferFeet's address blend gone, as by impact
+				golfer._player.seek(golfer.impact_time(clip), true)
+				sk.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+				sk.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+				var sweet: Vector3 = club_at[0] * golfer._sweet_spot(kind)
+				var ball := at + Vector3.UP * (FreeGolfer.BALL_RADIUS + lift)
+				var what := "%s %s on %s" % [look.person if look.person != "" else "Custom", kind, slope]
+				_check(absf(sweet.z - ball.z) < 0.025, "%s: the ball meets the face's middle, not toe or heel (%.1f cm off)" % [what, (sweet.z - ball.z) * 100.0])
+				_check(absf(sweet.y - ball.y) < 0.045, "%s: the face's middle is level with the ball (%.1f cm off)" % [what, (sweet.y - ball.y) * 100.0])
+				_check(absf(sweet.x - ball.x - FreeGolfer.BALL_RADIUS) < 0.03, "%s: the face is at the ball at the moment of impact (%.1f cm off)" % [what, (sweet.x - ball.x - FreeGolfer.BALL_RADIUS) * 100.0])
+				golfer._player.speed_scale = 1.0
+		sk.skeleton_updated.disconnect(read)
+		# The frame of impact is drawn, and the ball is told to leave on it.
+		golfer.set_ground(func(_x: float, _z: float) -> float: return 0.0)
+		golfer.set_shot(_club("7i"), 150.0)
+		golfer.play(&"address")
+		var hits: Array[float] = []
+		var on_hit := func() -> void: hits.append(golfer._player.current_animation_position)
+		golfer.struck.connect(on_hit)
+		golfer.play(&"swing")
+		var waited := 0
+		while hits.is_empty() and waited < 200:
+			golfer._process(1.0 / 60.0)
+			golfer._player.advance(1.0 / 60.0)
+			golfer._process(1.0 / 60.0)
+			waited += 1
+		_check(hits.size() == 1 and is_equal_approx(hits[0], golfer.impact_time(&"swing_iron")),
+			"the swing stops on the frame of impact and signals it (%s)" % [hits])
+		golfer.struck.disconnect(on_hit)
+		golfer.queue_free()

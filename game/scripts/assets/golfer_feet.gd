@@ -51,6 +51,21 @@ var club_points := PackedVector3Array()
 ## the body (skeleton frame) while he stands over the ball.
 var choke := Vector3.ZERO
 var stance := Vector3.ZERO
+## The strike fitted to this body, lie and ball (FreeGolfer.fit_strike),
+## in the skeleton's frame: how far the body slides, feet held where they
+## are, so the club face's centre meets the ball. `strike_address` holds
+## over the ball and through the backswing; through the downswing it moves
+## to `strike_impact`, reached at the moment of impact (`impact_at`: clip
+## -> seconds) and let go again after it.
+var strike_address := Vector3.ZERO
+var strike_impact := Vector3.ZERO
+var impact_at: Dictionary[StringName, float] = {}
+## FreeGolfer.fit_strike's probe: the clip and time posed on the skeleton
+## stand for the player's (empty: the player's own), the blends fully in,
+## with or without the strike slide.
+var probe_clip := &""
+var probe_t := 0.0
+var probe_strike := false
 var _club := -1
 var _ball_w := 0.0
 var _sole_w := 0.0
@@ -71,12 +86,25 @@ func _process_modification() -> void:
 		_club = sk.find_bone("club")
 	elif _bones.values().has(-1):
 		return
-	var now := Time.get_ticks_usec()
-	var step := clampf(float(now - _last_us) / 1e6 / AT_BALL_BLEND, 0.0, 1.0) if _last_us > 0 else 1.0
-	_last_us = now
-	_ball_w = move_toward(_ball_w, 1.0 if at_ball() else 0.0, step)
-	var addressing := player != null and player.is_playing() and String(player.current_animation).begins_with("address")
-	_sole_w = move_toward(_sole_w, 1.0 if addressing else 0.0, step * AT_BALL_BLEND / SOLE_BLEND)
+	var ball_w := _ball_w
+	var sole_w := _sole_w
+	if probe_clip != &"":
+		_ball_w = 1.0
+		_sole_w = 1.0 if String(probe_clip).begins_with("address") else 0.0
+	else:
+		var now := Time.get_ticks_usec()
+		var step := clampf(float(now - _last_us) / 1e6 / AT_BALL_BLEND, 0.0, 1.0) if _last_us > 0 else 1.0
+		_last_us = now
+		_ball_w = move_toward(_ball_w, 1.0 if at_ball() else 0.0, step)
+		var addressing := player != null and player.is_playing() and String(player.current_animation).begins_with("address")
+		_sole_w = move_toward(_sole_w, 1.0 if addressing else 0.0, step * AT_BALL_BLEND / SOLE_BLEND)
+	_modify(sk)
+	if probe_clip != &"":
+		_ball_w = ball_w
+		_sole_w = sole_w
+
+
+func _modify(sk: Skeleton3D) -> void:
 	_fit_club(sk)
 	if not ground.is_valid():
 		return
@@ -96,7 +124,50 @@ func _process_modification() -> void:
 		tilt[s] = (to_sk.basis * Vector3(dx, 2.0 * e, dz)).normalized()
 	if absf(drop["l"]) >= 1e-3 or absf(drop["r"]) >= 1e-3 or sink >= 1e-3:
 		_plant(sk, up, drop, tilt)
+	_slide(sk, strike_offset() * _ball_w)
 	_keep_club_up(sk, to_world, up)
+
+
+## Where the strike slide is now (skeleton frame, before the _ball_w
+## blend): the address slide over the ball, eased to the impact slide
+## through the downswing (or the putt's stroke) so it is all there at
+## impact, eased back after the ball has gone.
+func strike_offset() -> Vector3:
+	var clip := probe_clip
+	var t := probe_t
+	if clip == &"":
+		if player == null or not player.is_playing():
+			return Vector3.ZERO
+		clip = player.current_animation
+		t = player.current_animation_position
+	elif not probe_strike:
+		return Vector3.ZERO
+	var kind := String(clip).get_slice("_", 0)
+	if kind == "address" or kind == "backswing":
+		return strike_address
+	if not impact_at.has(clip):
+		return Vector3.ZERO
+	var at: float = impact_at[clip]
+	var k := smoothstep(0.0, at, t) if t <= at else 1.0 - smoothstep(at + 0.08, at + 0.4, t)
+	return strike_address.lerp(strike_impact, k)
+
+
+## Slides the body by `by` (skeleton frame) with the feet held where they
+## are: the legs bend or straighten to keep them planted.
+func _slide(sk: Skeleton3D, by: Vector3) -> void:
+	if by.length_squared() < 1e-8:
+		return
+	var feet := {}
+	for s: String in ["l", "r"]:
+		feet[s] = sk.get_bone_global_pose(_bones["foot_" + s])
+	var root: int = _bones["Root"]
+	var parent := sk.get_bone_parent(root)
+	var to_parent := sk.get_bone_global_pose(parent).basis.inverse() if parent >= 0 else Basis.IDENTITY
+	sk.set_bone_pose_position(root, sk.get_bone_pose_position(root) + to_parent * by)
+	for s: String in ["l", "r"]:
+		var pose: Transform3D = feet[s]
+		_reach(sk, _bones["thigh_" + s], _bones["calf_" + s], _bones["foot_" + s], pose.origin)
+		GolferLook.set_bone_basis(sk, _bones["foot_" + s], pose.basis)
 
 
 ## The club and stance fitted to this body (`choke`, `stance`).
@@ -202,7 +273,8 @@ func _stand_tall(sk: Skeleton3D, up: Vector3, low: float) -> void:
 	# from there) and kept through the stroke, so the stance holds steady
 	# while the club swings round.
 	var s_out := shaft.dot(out.normalized())
-	if String(player.current_animation).begins_with("address") and s_out > 0.2 and shaft.dot(up) < -0.1:
+	var clip := probe_clip if probe_clip != &"" else player.current_animation
+	if String(clip).begins_with("address") and s_out > 0.2 and shaft.dot(up) < -0.1:
 		var h_down := -head.dot(up)
 		# Standing taller by `lean` moves the head (h_down, h_out) * lean
 		# out and up; choking down by `choke` moves it (s_out, -s_down) *
@@ -223,6 +295,8 @@ func _stand_tall(sk: Skeleton3D, up: Vector3, low: float) -> void:
 
 ## True while a clip that holds the club over the ball plays.
 func at_ball() -> bool:
+	if probe_clip != &"":
+		return true
 	if player == null or not player.is_playing():
 		return false
 	return String(player.current_animation).get_slice("_", 0) in AT_BALL

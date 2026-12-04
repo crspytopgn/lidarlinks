@@ -73,7 +73,9 @@ const PULL_MAX := 6.0
 ## Where the club meets the ball, seconds into the clip at normal speed:
 ## swing and swing_iron start at the top, the putt at address (Michael's
 ## Mixamo takes, tools/golfer/mixamo_bake.py prints them).
-const SWING_IMPACT := 0.27
+## The default: each body's own moment is measured with its strike
+## (fit_strike, _impact_t), where the face's centre reaches the ball.
+const SWING_IMPACT := 0.2667
 ## Where the backswing stops, seconds into its clip (driver, then irons):
 ## the takes swing on past parallel (the driver's shaft 33 degrees below
 ## level at the clip's end, the irons' 31), a long amateur's swing. A tour
@@ -199,6 +201,19 @@ var _flex: GolferFlex
 var _arms: GolferArms
 ## This shot's ball is on a tee (set_teed): he tees it up before his setup.
 var _teed := false
+## How far up the tee peg the ball sits (set_teed), metres.
+var _lift := 0.0
+## The strike needs fitting again (fit_strike): new body, club, lie or ball.
+var _strike_dirty := true
+## Each strike clip's moment of impact for this body, seconds (fit_strike).
+var _impact_t: Dictionary[StringName, float] = {}
+## The strike clip playing last frame and how far in it was (_process
+## draws the frame of impact).
+var _last_clip := &""
+var _last_pos := 0.0
+## fit_strike's probe reads the club here once every modifier has run.
+var _probe_club := Transform3D()
+var _probing := false
 
 
 ## Null if the model or the look pack is missing, or the model has no
@@ -234,6 +249,9 @@ static func create(p_look: PlayerLook = null, p_texture_cap := 0) -> FreeGolfer:
 	golfer._hands = GolferHands.new()
 	golfer._skeleton.add_child(golfer._hands)
 	golfer._hands.read_grips(golfer._skeleton, player)
+	golfer._skeleton.skeleton_updated.connect(golfer._on_probe_pose)
+	# After the AnimationPlayer each frame: _process draws the frame of impact.
+	golfer.process_priority = 1
 	golfer._skeleton.add_child(twist)
 	golfer._twist = twist
 	golfer._cloth = GolferCloth.new()
@@ -383,6 +401,7 @@ func apply_look(p_look: PlayerLook) -> void:
 	_dress_clubs()
 	_fit_clubs()
 	_fit_swings(offsets)
+	_strike_dirty = true
 	_club_fit("putter" if _putter.size() > 0 and _putter[0].visible else ("iron" if _iron else "driver"))
 
 
@@ -672,8 +691,11 @@ func has_animation(animation: StringName) -> bool:
 ## iron for every club but the woods and hybrids.
 func set_shot(club: Club, distance_m: float, _power: float = 1.0) -> void:
 	_to_hole = distance_m
+	var was := [_putting, _iron]
 	_putting = club.is_putter
 	_iron = not _putting and not _iron_meshes.is_empty() and not is_long_club(club)
+	if was != [_putting, _iron]:
+		_strike_dirty = true
 
 
 ## Driver, woods and hybrids: swung from the driver's address.
@@ -689,6 +711,8 @@ func play(animation: StringName) -> void:
 			_putting = true
 		&"backswing", &"swing":
 			_putting = false
+	if animation in [&"address", &"backswing", &"swing", &"putt"] and _following == &"":
+		_ensure_strike()
 	var clip := animation
 	# The input brought the club down to the ball: on from impact, at his
 	# tempo, rather than from the top again.
@@ -696,14 +720,16 @@ func play(animation: StringName) -> void:
 		_following = &""
 		_speed = tempo
 		_player.play(_player.assigned_animation, 0.0, tempo)
-		_player.seek(SWING_IMPACT, true)
+		_player.seek(impact_time(_player.assigned_animation), true)
+		_last_clip = _player.assigned_animation
+		_last_pos = impact_time(_player.assigned_animation)
 		return
 	# A putt the player's stroke has been driving goes on from where the
 	# putter is, at his tempo, rather than from address again.
 	_putt_from = 0.0
 	if animation == &"putt" and _following == &"putt":
 		_following = &""
-		_putt_from = minf(_player.current_animation_position, PUTT_IMPACT)
+		_putt_from = minf(_player.current_animation_position, impact_time(&"putt"))
 		_speed = tempo
 		_player.play(&"putt", 0.0, tempo)
 		_player.seek(_putt_from, true)
@@ -765,7 +791,7 @@ func follow_backswing(f: float) -> void:
 
 func follow_downswing(f: float) -> void:
 	if _putting:
-		_follow_putt(lerpf(PUTT_TOP, PUTT_IMPACT, clampf(f, 0.0, 1.0)), 1.0 + f)
+		_follow_putt(lerpf(PUTT_TOP, impact_time(&"putt"), clampf(f, 0.0, 1.0)), 1.0 + f)
 	else:
 		_follow_clip(&"swing", clampf(f, 0.0, 1.0))
 
@@ -783,6 +809,7 @@ func _follow_putt(t: float, f: float) -> void:
 	if not _player.has_animation(&"putt"):
 		return
 	if _following != &"putt":
+		_ensure_strike()
 		_stop_walk()
 		if _look:
 			_look.track(null, 0.0)
@@ -808,8 +835,9 @@ func _follow_clip(animation: StringName, f: float) -> void:
 	if not _player.has_animation(clip):
 		return
 	var length := _player.get_animation(clip).length
-	var t := f * (SWING_IMPACT if animation == &"swing" else backswing_top(clip, length))
+	var t := f * (impact_time(clip) if animation == &"swing" else backswing_top(clip, length))
 	if _following != clip:
+		_ensure_strike()
 		_stop_walk()
 		if _look:
 			_look.track(null, 0.0)
@@ -833,11 +861,11 @@ static func backswing_top(clip: StringName, length: float) -> float:
 
 
 func impact_delay() -> float:
-	return SWING_IMPACT / tempo
+	return impact_time(&"swing_iron" if _iron and _player.has_animation(&"swing_iron") else &"swing") / tempo
 
 
 func putt_impact_delay() -> float:
-	return maxf(PUTT_IMPACT - _putt_from, 0.0) / tempo
+	return maxf(impact_time(&"putt") - _putt_from, 0.0) / tempo
 
 
 ## A tempo for a look, the same every time for the same golfer.
@@ -882,14 +910,22 @@ func set_ground(height: Callable, sink: float = 0.0) -> void:
 	if _feet:
 		_feet.ground = height
 		_feet.sink = sink
+	_strike_dirty = true
 
 
 func set_bag(bag: Node3D) -> void:
 	_bag = bag
 
 
-func set_teed(teed: bool) -> void:
+func set_teed(teed: bool, lift := 0.0) -> void:
 	_teed = teed
+	if not is_equal_approx(lift, _lift):
+		_lift = lift
+		_strike_dirty = true
+
+
+func strikes() -> bool:
+	return true
 
 
 ## `clip` or one of its alternatives (clip_2, clip_3), at random.
@@ -1162,6 +1198,316 @@ func _show_putter(on: bool) -> void:
 	_club_fit("putter" if on else ("iron" if _iron else "driver"))
 
 
+## Where the ball sits on the face. The face's centre (the sweet spot,
+## _sweet_spot) should meet the ball's middle: a driver struck a little
+## above it, off a ball teed up, its sole clear of the ground (it sweeps the
+## ball on the way up); an iron struck at the middle or, off the turf,
+## low on the face (its sole on the ground: GolferFeet keeps it out of it);
+## the putter's sole skimming the green.
+const DRIVER_HIGH := 0.005
+const PUTTER_SOLE := 0.003
+## The most the strike may slide him (metres): beyond, something else is
+## wrong and the slide would show.
+const STRIKE_MAX := Vector3(0.0, 0.05, 0.15)
+## Each club head's sweet spot in the club bone's frame, by head mesh.
+static var _sweet := {}
+
+
+## The club family in his hands: "driver", "iron" or "putter".
+func club_kind() -> String:
+	return "putter" if _putting else ("iron" if _iron else "driver")
+
+
+## The middle of `club`'s face, in the club bone's frame: the centroid of
+## the head's largest flat area facing the target at address (the hosel,
+## sole and crown left out). The head's vertices' mean, which the clips
+## were fitted to, sits toward the hosel: the ball met the face 2 to 9 cm
+## in from the middle, on the heel.
+func _sweet_spot(club: String) -> Vector3:
+	var head_name: String = (SWING_FIT[club] if SWING_FIT.has(club) else CLUB_FIT[club])[0]
+	if _sweet.has(head_name):
+		return _sweet[head_name]
+	var mi := _model.find_child(head_name, true, false) as MeshInstance3D
+	var head := _club_head(head_name)
+	if mi == null or head.is_empty():
+		return Vector3.ZERO
+	var bind := Transform3D.IDENTITY
+	for b in mi.skin.get_bind_count():
+		if mi.skin.get_bind_name(b) == &"club":
+			bind = mi.skin.get_bind_pose(b)
+	# The club's turn at address, to tell which way the face looks.
+	var address: StringName = (SWING_FIT[club] if SWING_FIT.has(club) else CLUB_FIT[club])[1]
+	var bone := _skeleton.find_bone("club")
+	var turn := Basis.IDENTITY
+	if bone >= 0 and _player.has_animation(address):
+		turn = (_between(_model, _skeleton) * clip_pose(_skeleton, _player.get_animation(address), 0.5, bone)).basis.orthonormalized()
+	var centres := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var areas := PackedFloat32Array()
+	for i in mi.mesh.get_surface_count():
+		var arrays := mi.mesh.surface_get_arrays(i)
+		var vs: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if idx.is_empty():
+			idx.resize(vs.size())
+			for k in vs.size():
+				idx[k] = k
+		for k in range(0, idx.size() - 2, 3):
+			var a := bind * vs[idx[k]]
+			var b := bind * vs[idx[k + 1]]
+			var c := bind * vs[idx[k + 2]]
+			var n := (b - a).cross(c - a)
+			var area := n.length() * 0.5
+			if area < 1e-9:
+				continue
+			n = n.normalized()
+			if not ns.is_empty() and n.dot(bind.basis * (ns[idx[k]] + ns[idx[k + 1]] + ns[idx[k + 2]])) < 0.0:
+				n = -n
+			centres.append((a + b + c) / 3.0)
+			normals.append((turn * n).normalized())
+			areas.append(area)
+	# Toward the target is -x; a lofted face looks up too. Start from every
+	# facet facing forward, then keep those within 12 degrees of their mean.
+	var mean := Vector3.LEFT
+	var limit := 0.5
+	for _pass in 6:
+		var sum := Vector3.ZERO
+		for k in normals.size():
+			if normals[k].dot(mean) > limit:
+				sum += normals[k] * areas[k]
+		if sum.length_squared() < 1e-12:
+			break
+		mean = sum.normalized()
+		limit = cos(deg_to_rad(12.0))
+	var at := Vector3.ZERO
+	var total := 0.0
+	for k in normals.size():
+		if normals[k].dot(mean) > limit:
+			at += centres[k] * areas[k]
+			total += areas[k]
+	var out := at / total if total > 0.0 else Vector3.ZERO
+	if total <= 0.0:
+		for p in head:
+			out += p
+		out /= head.size()
+	_sweet[head_name] = out
+	return out
+
+
+## Fits the strike for this body, club, lie and ball, if anything changed
+## since the last time (at address and as the swing starts).
+func _ensure_strike() -> void:
+	if _strike_dirty and is_inside_tree() and _feet != null and _feet.ground.is_valid():
+		fit_strike()
+
+
+## Fits the strike: poses the address and the strike clip on the skeleton
+## and runs every modifier (the body fitted to the clubs, the slope, the
+## knees, the hands) to find where the face's centre meets the ball, then
+## sets GolferFeet's slide to bring it onto the ball's middle (left and
+## right on the face, and up and down as DRIVER_HIGH and PUTTER_SOLE say),
+## and the clip's moment of impact. Three passes: the later ones take up
+## what the slide itself changed (the knees, the club kept off the ground). The clip and the skeleton are
+## left as they were.
+func fit_strike() -> void:
+	_strike_dirty = false
+	var club := club_kind()
+	var spec: Array = SWING_FIT[club] if SWING_FIT.has(club) else [CLUB_FIT[club][0], CLUB_FIT[club][1], &"putt", Vector2(0.8, 1.25)]
+	var address: StringName = spec[1]
+	var strike: StringName = spec[2]
+	var bone := _skeleton.find_bone("club")
+	if bone < 0 or not _player.has_animation(address) or not _player.has_animation(strike):
+		return
+	var sweet := _sweet_spot(club)
+	# The club about to be swung, as fitted to this body (play() sets it
+	# just after this).
+	_feet.club_points = PackedVector3Array(CLUB_HEAD_POINTS[club])
+	_club_fit(club)
+	var strike_anim := _player.get_animation(strike)
+	var count := _skeleton.get_bone_count()
+	var saved: Array = []
+	for i in count:
+		saved.append([_skeleton.get_bone_pose_position(i), _skeleton.get_bone_pose_rotation(i), _skeleton.get_bone_pose_scale(i)])
+	var off: Array[SkeletonModifier3D] = []
+	for m: SkeletonModifier3D in [_look, _twist]:
+		if m != null and m.active:
+			m.active = false
+			off.append(m)
+	var hands_was := [_hands.influence, _hands.holding, _hands.grip] if _hands else []
+	if _hands:
+		var ref: StringName = GolferHands.GRIP_CLIPS.get(strike, &"")
+		if _hands.grips.has(ref):
+			_hands.grip = _hands.grips[ref]
+			_hands.holding = true
+			_hands.influence = 1.0
+	_probing = true
+	_skeleton.set_meta(&"probing", true)
+	_feet.strike_address = Vector3.ZERO
+	_feet.strike_impact = Vector3.ZERO
+	var to_sk := _between(self, _skeleton).basis.inverse()
+	var ball := global_transform * BALL
+	ball.y = float(_feet.ground.call(ball.x, ball.z)) + BALL_RADIUS + _lift
+	var key_times := PackedFloat32Array()
+	var tracks := clip_tracks(strike_anim)
+	var hand: int = tracks.get("%s %d" % [_skeleton.get_bone_name(_skeleton.get_bone_parent(bone)), Animation.TYPE_ROTATION_3D], -1)
+	var window: Vector2 = spec[3]
+	if hand >= 0:
+		for k in strike_anim.track_get_key_count(hand):
+			var t := strike_anim.track_get_key_time(hand, k)
+			if t >= window.x - 0.05 and t <= window.y:
+				key_times.append(t)
+	var impact_t := -1.0
+	for _pass in 3:
+		_feet.probe_strike = _pass > 0
+		# Address: the face's centre in line with the ball (out from him).
+		var at := _probe(address, 0.5)
+		var s := global_transform.affine_inverse() * (at * sweet)
+		var b := global_transform.affine_inverse() * ball
+		var add_z := clampf(b.z - s.z, -STRIKE_MAX.z, STRIKE_MAX.z)
+		# Impact: the first moment the face's centre reaches the back of the
+		# ball, down by it, between keys then halved down to a millimetre.
+		# At impact the club is fitted clear of the ground by the slide itself:
+		# GolferFeet's wrist turn (_keep_club_up) swings a head that is in
+		# the turf out and up by a lever, the wrong way to fit by.
+		var points := _feet.club_points
+		_feet.club_points = PackedVector3Array()
+		var reach := func(t: float) -> float:
+			var g := _probe(strike, t)
+			return (global_transform.affine_inverse() * (g * sweet)).x - (b.x + BALL_RADIUS)
+		impact_t = -1.0
+		var prev_t := -1.0
+		var prev_d := 0.0
+		for t in key_times:
+			var d: float = reach.call(t)
+			var low := (global_transform.affine_inverse() * (_probe_club * sweet)).y - b.y < 0.25
+			if prev_t >= 0.0 and prev_d > 0.0 and d <= 0.0 and low:
+				var lo := prev_t
+				var hi := t
+				for _i in 10:
+					var mid := (lo + hi) * 0.5
+					if float(reach.call(mid)) > 0.0:
+						lo = mid
+					else:
+						hi = mid
+				impact_t = hi
+				break
+			prev_t = t
+			prev_d = d
+		if impact_t < 0.0:
+			_feet.club_points = points
+			break
+		var g := _probe(strike, impact_t)
+		_feet.club_points = points
+		s = global_transform.affine_inverse() * (g * sweet)
+		var sole := INF
+		for p in CLUB_HEAD_POINTS[club]:
+			var w := g * (p as Vector3)
+			sole = minf(sole, w.y - float(_feet.ground.call(w.x, w.z)))
+		var dy := 0.0
+		match club:
+			"driver":
+				dy = maxf(b.y - DRIVER_HIGH - s.y, -sole)
+			"iron":
+				dy = maxf(b.y - s.y, -sole)
+			_:
+				dy = PUTTER_SOLE - sole
+		var imp := Vector3(0.0, clampf(dy, -STRIKE_MAX.y, STRIKE_MAX.y), clampf(b.z - s.z, -STRIKE_MAX.z, STRIKE_MAX.z))
+		var add := Vector3(0.0, 0.0, add_z)
+		if _pass == 0:
+			_feet.strike_address = to_sk * add
+			_feet.strike_impact = to_sk * imp
+			_feet.impact_at[strike] = impact_t
+		else:
+			_feet.strike_address += to_sk * add
+			_feet.strike_impact += to_sk * imp
+	_feet.probe_clip = &""
+	_feet.probe_strike = false
+	_probing = false
+	_skeleton.remove_meta(&"probing")
+	for m in off:
+		m.active = true
+	if _hands:
+		_hands.influence = hands_was[0]
+		_hands.holding = hands_was[1]
+		_hands.grip = hands_was[2]
+	for i in count:
+		_skeleton.set_bone_pose_position(i, saved[i][0])
+		_skeleton.set_bone_pose_rotation(i, saved[i][1])
+		_skeleton.set_bone_pose_scale(i, saved[i][2])
+	if impact_t > 0.0:
+		_impact_t[strike] = impact_t
+		_feet.impact_at[strike] = impact_t
+	else:
+		_feet.strike_address = Vector3.ZERO
+		_feet.strike_impact = Vector3.ZERO
+
+
+## The club bone (world) with `clip` posed `t` seconds in and every
+## modifier run on it, for fit_strike.
+func _probe(clip: StringName, t: float) -> Transform3D:
+	var anim := _player.get_animation(clip)
+	for i in _skeleton.get_bone_count():
+		_skeleton.reset_bone_pose(i)
+	for i in anim.get_track_count():
+		var bone := _skeleton.find_bone(anim.track_get_path(i).get_concatenated_subnames())
+		if bone < 0:
+			continue
+		match anim.track_get_type(i):
+			Animation.TYPE_POSITION_3D:
+				_skeleton.set_bone_pose_position(bone, anim.position_track_interpolate(i, t))
+			Animation.TYPE_ROTATION_3D:
+				_skeleton.set_bone_pose_rotation(bone, anim.rotation_track_interpolate(i, t))
+			Animation.TYPE_SCALE_3D:
+				_skeleton.set_bone_pose_scale(bone, anim.scale_track_interpolate(i, t))
+	_feet.probe_clip = clip
+	_feet.probe_t = t
+	_skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+	return _probe_club
+
+
+func _on_probe_pose() -> void:
+	if _probing:
+		var bone := _skeleton.find_bone("club")
+		_probe_club = _skeleton.global_transform * _skeleton.get_bone_global_pose(bone)
+
+
+## True while fit_strike poses the skeleton (the cloth and muscles skip
+## those updates).
+func probing() -> bool:
+	return _probing
+
+
+## Draws the frame of impact. At 60 frames a second the club head moves
+## some 70 cm between frames coming into the ball, so the frame where it is
+## on the ball was never drawn: the ball just left as the head went by,
+## behind it or past it. When a strike clip passes its moment of impact this
+## frame, it is set back to that moment (under a frame's delay), and the
+## ball leaves from it (`struck`).
+func _process(_delta: float) -> void:
+	if _player == null or not _player.is_playing():
+		_last_clip = &""
+		return
+	var clip := _player.current_animation
+	var pos := _player.current_animation_position
+	if clip != _last_clip:
+		_last_clip = clip
+		_last_pos = pos if _following == &"" else INF
+		return
+	if _following == &"" and _impact_t.has(clip):
+		var at: float = _impact_t[clip]
+		if _last_pos < at and pos >= at and pos - at < 0.1:
+			_player.seek(at, true)
+			pos = at
+			struck.emit()
+	_last_pos = pos if _following == &"" else INF
+
+
+## The moment of impact in `clip` for this body (fit_strike).
+func impact_time(clip: StringName) -> float:
+	return _impact_t.get(clip, PUTT_IMPACT if clip == &"putt" else SWING_IMPACT)
+
+
 ## GolferFeet holds the club in his hands as fitted to this body.
 func _club_fit(club: String) -> void:
 	if _feet:
@@ -1364,7 +1710,7 @@ func _club_lifted(at: Dictionary, choke: Vector3) -> Transform3D:
 	var g: Transform3D = at.club
 	g.origin += g.basis * choke
 	var wrist: Vector3 = at.wrist
-	for _pass in 2:
+	for _pass in 3:
 		var lowest := 0.0
 		var deepest := Vector3.ZERO
 		for p in CLUB_HEAD_POINTS[at.name]:

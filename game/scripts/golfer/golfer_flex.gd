@@ -94,6 +94,8 @@ var manual := false
 
 
 func _on_skeleton_updated() -> void:
+	if _skeleton.has_meta(&"probing"):
+		return  # FreeGolfer.fit_strike posing the skeleton, not a frame
 	if not manual:
 		_update(get_process_delta_time())
 

@@ -1,5 +1,6 @@
 class_name GolferRig
 extends Node3D
+
 ## A golfer in the world. The rig faces -Z (towards the ball) with the target
 ## to its left (-X), standing so the ball is at its origin's forward side.
 ## The golfer animation decoder plugs in through GolferAssets.
@@ -11,6 +12,11 @@ extends Node3D
 ## Before them the round calls set_shot() with the
 ## club, the distance to the hole and (just before the swing) the power, so
 ## a rig can pick the club it holds and the swing it plays.
+
+## The club face is on the ball, this frame (a rig that knows the moment,
+## FreeGolfer, draws it): the ball should leave now. strikes() says whether
+## to wait for it.
+signal struck
 
 
 func play(_animation: StringName) -> void:
@@ -57,8 +63,15 @@ func set_ground(_height: Callable, _sink: float = 0.0) -> void:
 ## of it before walking in.
 ## True when this shot's ball is on a tee (the teeing ground), set before
 ## play(&"address") at a new ball: a rig can tee it up first.
-func set_teed(_teed: bool) -> void:
+## `lift`: how far the ball sits up on the tee peg, metres.
+func set_teed(_teed: bool, _lift := 0.0) -> void:
 	pass
+
+
+## True when this rig signals `struck` as the club reaches the ball, so the
+## ball waits for it rather than for impact_delay() alone.
+func strikes() -> bool:
+	return false
 
 
 func set_bag(_bag: Node3D) -> void:
