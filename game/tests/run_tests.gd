@@ -175,6 +175,7 @@ func _process(_delta: float) -> bool:
 	_run("swing_guide", _test_swing_guide)
 	_run("feet_on_slopes", _test_feet_on_slopes)
 	_run("strike_centred", _test_strike_centred)
+	_run("new_ball_pose", _test_new_ball_pose)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PlayerProfiles.path))
 	if _failures > 0:
 		print("%d check(s) failed" % _failures)
@@ -7944,6 +7945,40 @@ func _test_swing_guide() -> void:
 ## toward the hosel, and with the ball below his feet the driver passed 12
 ## cm over it. The moment is read as the game plays it: the clip at its
 ## moment of impact, the address blends gone, every modifier run.
+## Set down at the next ball after his reaction to the last shot, the golfer
+## is in his address pose at once: the clip blended out of the reaction and
+## the skeleton kept that pose for a frame or two, so he stood twisted at
+## the new ball (Michael, web build).
+func _test_new_ball_pose() -> void:
+	var golfer := FreeGolfer.create(PlayerLook.default_look())
+	if golfer == null:
+		_check(false, "the golfer loads for the new ball test")
+		return
+	golfer.walk_in = false
+	root.add_child(golfer)
+	golfer.set_ground(func(_x: float, _z: float) -> float: return 0.0)
+	golfer.set_shot(_club("7i"), 150.0)
+	golfer.play(&"address")
+	golfer._play(&"post_shot", 0.0, 1.0)
+	golfer._player.seek(golfer._player.current_animation_length - 0.05, true)
+	var sk: Skeleton3D = golfer._skeleton
+	var arm := sk.find_bone("lowerarm_r")
+	var reacting := sk.get_bone_pose_rotation(arm)
+	golfer.position = Vector3(30.0, 0.0, -40.0)
+	golfer.play(&"address")
+	var clip := golfer._player.current_animation
+	_check(String(clip).begins_with("address"), "at a new ball he addresses it (%s)" % clip)
+	var anim := golfer._player.get_animation(clip)
+	var track := anim.find_track(NodePath("%s:lowerarm_r" % golfer._player.get_node(golfer._player.root_node).get_path_to(sk)), Animation.TYPE_ROTATION_3D)
+	if track < 0:
+		_check(false, "the address clip turns the right forearm")
+	else:
+		var want := anim.rotation_track_interpolate(track, golfer._player.current_animation_position)
+		var now := sk.get_bone_pose_rotation(arm)
+		_check(now.angle_to(want) < 0.05, "his forearm is in the address pose straight away (%.0f deg off, %.0f deg from the reaction)" % [rad_to_deg(now.angle_to(want)), rad_to_deg(want.angle_to(reacting))])
+	golfer.queue_free()
+
+
 func _test_strike_centred() -> void:
 	var custom := PlayerLook.default_look()
 	custom.person = ""
