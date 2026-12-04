@@ -35,6 +35,9 @@ jobs:
       - name: Browser text input tests
         if: runner.os == 'Linux'
         run: node game/web/tests/test_text_input.mjs
+      - name: Web loader tests
+        if: runner.os == 'Linux'
+        run: node tools/web/test_pack_cache.mjs
       - name: Online server tests
         if: runner.os == 'Linux'
         run: node --test "server/test/*.test.js"
@@ -347,6 +350,12 @@ jobs:
       - name: Size budget
         run: python3 tools/size_report.py --export game/export --summary "$GITHUB_STEP_SUMMARY"
 
+      # The web pack in content-named pieces the browser keeps between
+      # visits, so a visit after a deploy downloads only what changed
+      # (docs/web-loading.md). After the size report, which reads index.pck.
+      - name: Web pack pieces
+        run: python3 tools/web/pack_cache.py game/export/web
+
       - uses: actions/upload-artifact@v4
         with:
           name: OpenLinks2003-linux
@@ -445,13 +454,34 @@ jobs:
     needs: export
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
+    # As the release: one deploy at a time, and only from the newest commit
+    # on main, so a run that finishes late (a slow or stuck export) never
+    # puts an older web build back over a newer one.
+    concurrency:
+      group: deploy-web-build
+      cancel-in-progress: false
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Check this is still the newest commit on main
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main has moved on to $head; its own run deploys the web build."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.newest.outputs.deploy == 'true'
         uses: actions/deploy-pages@v4

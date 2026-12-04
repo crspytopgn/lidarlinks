@@ -79,7 +79,7 @@ const LAND_SAMPLES_PER_STEP := 8000
 ## Goes up whenever a build gives a better course (new detection, trees,
 ## walls...): courses built before it offer "Update" on the Courses page.
 ## Saved in each course's source as "builder" (RealCourseUpdate).
-const BUILDER_VERSION := 9  ## 5: big lakes as water, native grass from the photo; 6: seas under cliffs, scrub, ponds from the land cover, Ireland off England's lidar; 7: beaches, woods out of the tile ground; 8: lidar ground without faint grid lines; 9: tree heights v2, more photo services, dormant photos
+const BUILDER_VERSION := 10  ## 5: big lakes as water, native grass from the photo; 6: seas under cliffs, scrub, ponds from the land cover, Ireland off England's lidar; 7: beaches, woods out of the tile ground; 8: lidar ground without faint grid lines; 9: tree heights v2, more photo services, dormant photos; 10: par 3 approaches, no made-up bunkers on bunkerless courses, lidar gaps joined, sparse lidar tiles, ponds round islands, big outlines kept whole, town-only search matches rejected
 ## How long a cached answer is trusted: a day for the search and the map
 ## (places and mapping change), a month for ground heights, lidar, photos
 ## and land cover (the ground doesn't). 404s are cached too: a tile service
@@ -167,6 +167,8 @@ func search(query: String) -> void:
 				continue
 			tried[name.to_lower()] = true
 			var words := RealCourseBuilder.name_words(name)
+			if words.is_empty():
+				continue  # common words alone match any club
 			if words.size() == 1 and not anchors.is_empty() and not near_tried:
 				# Before one word alone, the golf courses round the places the
 				# fuller names found (the clubhouse of Royal Troon, the Cabo
@@ -232,9 +234,20 @@ static func search_names(q: String) -> PackedStringArray:
 		if tokens[n - 1].to_lower() in ["de", "del", "la", "le", "of", "the", "golf", "and", "&"]:
 			continue
 		var head := " ".join(tokens.slice(0, n))
+		# Only heads with a word of the club's own: "Real Club" (of "Real
+		# Club Valderrama") names every Spanish royal club and found Puerta
+		# de Hierro in Madrid.
+		if RealCourseBuilder.name_words(head).is_empty():
+			continue
 		names.append(head + " Golf Course")
 		names.append(head)
 	names.append_array([core + " Golf Club", core + " Golf Course"])
+	# Its own words bare, with the town: "muirfield gullane" finds the
+	# course mapped as plain "Muirfield" (with "golf course" added the
+	# search found nothing, and the town's word alone then found Gullane
+	# Golf Club next door).
+	if RealCourseBuilder.name_words(q).size() >= 2:
+		names.append(core)
 	# Each word alone, the last (often the town) first: the search wants
 	# every word in the name, and "Engadine Golf Club Samedan" is mapped as
 	# "Golfcourse Samedan".
@@ -833,12 +846,37 @@ static func _has_named_golf(results: Array, name: String, every_word: bool) -> b
 			return true
 		var own := RealCourseBuilder.name_words(str(r["name"]))
 		var shared := 0
+		var in_address := 0
+		var town_only := true
+		var address := _address_words(r)
 		for w in words:
 			if w in own:
 				shared += 1
-		if shared == words.size() or (shared > 0 and not every_word):
+				if not w in address:
+					town_only = false
+			elif w in address:
+				in_address += 1
+		if shared == words.size():
+			return true
+		# The club's own words in its name and the rest its town:
+		# "Muirfield Golf Links Gullane" is "Muirfield", in Gullane.
+		if shared > 0 and not town_only and shared + in_address == words.size():
+			return true
+		# Sharing only the town is not the club: "Muirfield Golf Links
+		# Gullane" found Gullane Golf Club, in Gullane, next door.
+		if shared > 0 and not every_word and not town_only:
 			return true
 	return false
+
+
+## The words of a result's address after its own name (road, town,
+## region), for telling a club named after its town from the one asked for.
+static func _address_words(r: Dictionary) -> PackedStringArray:
+	var label := str(r.get("label", ""))
+	var name := str(r.get("name", ""))
+	if not name.is_empty() and label.begins_with(name):
+		label = label.substr(name.length())
+	return RealCourseBuilder.name_words(label)
 
 
 

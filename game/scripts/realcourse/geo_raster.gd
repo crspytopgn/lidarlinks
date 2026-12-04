@@ -213,6 +213,25 @@ static func from_tiff(b: PackedByteArray) -> GeoRaster:
 		var c: int = counts[k]
 		if o + c > b.size():
 			return null
+		var x0 := (k % across) * bw
+		var y0 := floori(float(k) / across) * bh
+		var rows := mini(bh, h - y0)
+		var vals: PackedFloat32Array
+		if c == 0:
+			# A sparse file's empty block (offset and size 0): no data
+			# there. Kartverket leaves the sea out of its lidar like this,
+			# and reading one as a broken file threw away the whole chunk
+			# (Lofoten's shore holes fell back to tiles 10 m under the sea).
+			vals = PackedFloat32Array()
+			vals.resize(bw * bh)
+			vals.fill(NAN)
+			_place(r, vals, band, whole, x0, y0, rows, bw, w)
+			if whole and band.size() == across:
+				var got := _flush_band(band, rows, bw, w, across)
+				if got.size() != rows * w:
+					return null
+				assembled.append_array(got)
+			continue
 		var block := b.slice(o, o + c)
 		if compression != 1:
 			block = block.decompress_dynamic(bw * bh * bpp * 2, FileAccess.COMPRESSION_DEFLATE)
@@ -220,10 +239,6 @@ static func from_tiff(b: PackedByteArray) -> GeoRaster:
 			block = _undo_float_predictor(block, bw, bpp)
 		elif be:
 			block = _swap(block, bpp)
-		var x0 := (k % across) * bw
-		var y0 := floori(float(k) / across) * bh
-		var rows := mini(bh, h - y0)
-		var vals: PackedFloat32Array
 		if kind == "f32":
 			vals = block.to_float32_array()
 		elif kind == "u8":
@@ -236,29 +251,16 @@ static func from_tiff(b: PackedByteArray) -> GeoRaster:
 			vals.resize(block.size() >> 1)
 			for q in vals.size():
 				vals[q] = block.decode_s16(q * 2) if kind == "s16" else block.decode_u16(q * 2)
-		if whole:
-			# A band of blocks at a time, row by row, a slice per block:
-			# copying sample by sample was most of reading a lidar tile.
-			band.append(vals)
-			if band.size() < across:
-				continue
-			for y in rows:
-				for tx in across:
-					var cols := mini(bw, w - tx * bw)
-					var src := y * bw
-					if src + cols > band[tx].size():
-						return null
-					assembled.append_array(band[tx].slice(src, src + cols))
-			band.clear()
-			continue
-		for y in rows:
+		if not whole:
 			var cols := mini(bw, w - x0)
-			var src := y * bw
-			if src + cols > vals.size():
+			if (rows - 1) * bw + cols > vals.size():
 				return null
-			var dst := (y0 + y) * w + x0
-			for x in cols:
-				r.data[dst + x] = vals[src + x]
+		_place(r, vals, band, whole, x0, y0, rows, bw, w)
+		if whole and band.size() == across:
+			var got := _flush_band(band, rows, bw, w, across)
+			if got.size() != rows * w:
+				return null
+			assembled.append_array(got)
 	if whole:
 		if assembled.size() != w * h:
 			return null
@@ -287,6 +289,37 @@ static func from_tiff(b: PackedByteArray) -> GeoRaster:
 	if r.dlon <= 0.0 or r.dlat <= 0.0:
 		return null
 	return r
+
+
+## A decoded block into the raster: with every block there (`whole`) it
+## joins the band of blocks being gathered, else it is copied in place.
+static func _place(r: GeoRaster, vals: PackedFloat32Array, band: Array[PackedFloat32Array], whole: bool, x0: int, y0: int, rows: int, bw: int, w: int) -> void:
+	if whole:
+		band.append(vals)
+		return
+	for y in rows:
+		var cols := mini(bw, w - x0)
+		var src := y * bw
+		var dst := (y0 + y) * w + x0
+		for x in cols:
+			r.data[dst + x] = vals[src + x]
+
+
+## A full band of blocks joined row by row, a slice per block (copying
+## sample by sample was most of reading a lidar tile). Short if a block
+## is short.
+static func _flush_band(band: Array[PackedFloat32Array], rows: int, bw: int, w: int, across: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for y in rows:
+		for tx in across:
+			var cols := mini(bw, w - tx * bw)
+			var src := y * bw
+			if src + cols > band[tx].size():
+				band.clear()
+				return PackedFloat32Array()
+			out.append_array(band[tx].slice(src, src + cols))
+	band.clear()
+	return out
 
 
 ## TIFF predictor 3 (floating point): each row's bytes are differenced,

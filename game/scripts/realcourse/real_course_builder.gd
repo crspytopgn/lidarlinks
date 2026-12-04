@@ -1068,12 +1068,16 @@ func _cell_height(height: Callable, p: Vector2) -> float:
 	return sum / n if n > 0 else NAN
 
 
-func _finish_heights(c: DesignedCourse, _fallback: Callable, fill: Dictionary) -> void:
+func _finish_heights(c: DesignedCourse, fallback: Callable, fill: Dictionary) -> void:
 	var gaps: PackedInt32Array = fill["gaps"]
 	var diff: float = fill["diff"]
 	var diff_n: int = fill["n"]
-	if diff_n > 0:
-		var shift := diff / diff_n
+	var shift := diff / diff_n if diff_n > 0 else 0.0
+	if not gaps.is_empty() and fallback.is_valid():
+		join_gaps(c, gaps, func(k: int) -> float:
+			var p := c.sample_pos(k % c.cols, k / c.cols)
+			return float(fallback.call(frame.lat_of(p), frame.lon_of(p))), shift)
+	elif diff_n > 0:
 		for k in gaps:
 			c.heights[k] += shift
 	var lo := INF
@@ -1087,6 +1091,82 @@ func _finish_heights(c: DesignedCourse, _fallback: Callable, fill: Dictionary) -
 	for k in c.heights.size():
 		c.heights[k] = clampf(c.heights[k] - base, -DesignedCourse.MAX_HEIGHT, DesignedCourse.MAX_HEIGHT)
 	c.source["base_height"] = snappedf(base, 0.01)
+
+
+## Gaps in the fine ground (holding the coarse ground) joined to the fine
+## ground round them: each takes the coarse ground plus the difference
+## between the two at the nearest edge of the gap, so a gap meets the lidar
+## without a step. A sea left out of the lidar (Kartverket's empty tiles)
+## stood 10 m under the lidar's own sea at the tile edges, in rectangles;
+## a polder's gaps keep its low level. `coarse` is the coarse height at a
+## sample; gaps with no edge take `shift`.
+static func join_gaps(c: DesignedCourse, gaps: PackedInt32Array, coarse: Callable, shift: float) -> void:
+	var gap := PackedByteArray()
+	gap.resize(c.heights.size())
+	for k in gaps:
+		gap[k] = 1
+	var off := PackedFloat32Array()
+	off.resize(c.heights.size())
+	var todo := PackedInt32Array()
+	var done := PackedByteArray()
+	done.resize(c.heights.size())
+	var steps: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	# The fine samples on the gaps' edges: their difference from the coarse.
+	for k in gaps:
+		var i := k % c.cols
+		var j := k / c.cols
+		for d in steps:
+			var ni := i + d.x
+			var nj := j + d.y
+			if ni < 0 or nj < 0 or ni >= c.cols or nj >= c.rows:
+				continue
+			var nk := nj * c.cols + ni
+			if gap[nk] == 0 and done[nk] == 0:
+				done[nk] = 1
+				off[nk] = c.heights[nk] - float(coarse.call(nk))
+				todo.append(nk)
+	# Evened out along the edge (5 x 5 samples), so single samples don't
+	# streak across the gap.
+	var even := PackedFloat32Array()
+	even.resize(todo.size())
+	for t in todo.size():
+		var k := todo[t]
+		var i := k % c.cols
+		var j := k / c.cols
+		var sum := 0.0
+		var n := 0
+		for dj in range(-2, 3):
+			for di in range(-2, 3):
+				var ni := i + di
+				var nj := j + dj
+				if ni < 0 or nj < 0 or ni >= c.cols or nj >= c.rows:
+					continue
+				var nk := nj * c.cols + ni
+				if done[nk] == 1:
+					sum += off[nk]
+					n += 1
+		even[t] = sum / n
+	for t in todo.size():
+		off[todo[t]] = even[t]
+	# Carried into the gaps, nearest edge first.
+	var at := 0
+	while at < todo.size():
+		var k := todo[at]
+		at += 1
+		var i := k % c.cols
+		var j := k / c.cols
+		for d in steps:
+			var ni := i + d.x
+			var nj := j + d.y
+			if ni < 0 or nj < 0 or ni >= c.cols or nj >= c.rows:
+				continue
+			var nk := nj * c.cols + ni
+			if gap[nk] == 1 and done[nk] == 0:
+				done[nk] = 1
+				off[nk] = off[k]
+				todo.append(nk)
+	for k in gaps:
+		c.heights[k] += off[k] if done[k] == 1 else shift
 
 
 func _add_shapes(c: DesignedCourse) -> void:
@@ -1113,11 +1193,20 @@ func _add_shapes(c: DesignedCourse) -> void:
 			# four points bulged it into a lumpy oval: points every metre
 			# keep its sides straight, with mown, rounded corners.
 			pts = smooth_ring(d["ring"], 1.0, 1)
+		var parts: Array[PackedVector2Array] = []
+		if surface in [Surface.Type.SAND, Surface.Type.TEE]:
+			parts.append(pts)
 		else:
-			pts = simplify_ring(d["ring"], TOLERANCE.get(surface, 0.5))
-		var parts: Array[PackedVector2Array] = [pts]
+			# A big outline (a river, a heath) cut into pieces that each keep
+			# the mapped line: loosened to fit MAX_POINTS, the River Usk's
+			# 40 m ribbon became a spline that drowned two holes.
+			for piece in big_pieces(d["ring"], TOLERANCE.get(surface, 0.5)):
+				parts.append(simplify_ring(piece, TOLERANCE.get(surface, 0.5)))
 		if surface == Surface.Type.WATER:
-			parts = dry_out(pts, dry)
+			var dried: Array[PackedVector2Array] = []
+			for part in parts:
+				dried.append_array(dry_out(part, dry))
+			parts = dried
 		for part in parts:
 			if part.size() >= 3:
 				var shape := CourseShape.new(surface, part)
@@ -2371,7 +2460,33 @@ static func smooth_ring(ring: PackedVector2Array, spacing := 1.5, passes := 4) -
 	return pts
 
 
-## A closed ring simplified to the tolerance, loosened until it has at most
+## A ring too long to keep to `tolerance` in MAX_POINTS points, cut into
+## pieces on a grid (PIECE_TILE metres, overlapping by PIECE_OVERLAP) that
+## each fit; the ring alone when it fits.
+const PIECE_TILE := 240.0
+const PIECE_OVERLAP := 2.0
+static func big_pieces(ring: PackedVector2Array, tolerance: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	if ring.size() <= MAX_POINTS or simplify_line(ring + PackedVector2Array([ring[0]]), tolerance).size() <= MAX_POINTS:
+		out.append(ring)
+		return out
+	var box := Rect2(ring[0], Vector2.ZERO)
+	for p in ring:
+		box = box.expand(p)
+	var tile := PIECE_TILE
+	for j in ceili(box.size.y / tile):
+		for i in ceili(box.size.x / tile):
+			var cell := Rect2(box.position + Vector2(i, j) * tile, Vector2(tile, tile)).grow(PIECE_OVERLAP)
+			var square := PackedVector2Array([cell.position, Vector2(cell.end.x, cell.position.y), cell.end, Vector2(cell.position.x, cell.end.y)])
+			for piece in Geometry2D.intersect_polygons(ring, square):
+				if piece.size() >= 3 and absf(_ring_area(piece)) > 1.0:
+					out.append(piece)
+	if out.is_empty():
+		out.append(ring)
+	return out
+
+
+## A closed ring simplified to the tolerance, loosened until it has at most## A closed ring simplified to the tolerance, loosened until it has at most
 ## MAX_POINTS points, so outlines stay quick to shape and easy to edit.
 static func simplify_ring(ring: PackedVector2Array, tolerance: float) -> PackedVector2Array:
 	if ring.size() <= 4:

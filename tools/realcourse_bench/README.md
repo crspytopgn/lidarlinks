@@ -45,3 +45,14 @@ the built course from above against a satellite picture of the real
 place, flagging missing water, fescue drawn mown and missing bunkers, with
 `/tmp/rc/look_<slug>_look.png` (picture | game | flags). The picture is
 fetched for the check only and cached in /tmp/rc/esri_cache.
+
+Per-hole checks (dev only, read a built `.olc`):
+
+- `hole_check.gd -- <file.olc>`: yards per tee against par, green size,
+  fairway width at the landing area, landing slope and blindness, water
+  carries from the forward tee, par 3 sight to the pin, holes too close,
+  long walks. Prints one line per hole and a FLAGS list.
+- `hole_map.gd -- <file.olc> <out.png> [holes]`: top-down map (surfaces,
+  hillshade, trees, hole lines) with its corners in `<out>.png.json`.
+- `photo_compare.py <out.png>`: that map beside a satellite picture of
+  the same box, north up (cached in /tmp/rc/esri_cache, never shipped).
