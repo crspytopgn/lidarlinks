@@ -32,8 +32,11 @@ const TAKE_OFF_GAP := 0.005  ## m a step; a rolling ball this far above the grou
 const MAX_CRATER_DEG := 30.0
 const SOLID_RESTITUTION := 0.35  ## normal speed kept off a trunk or wall
 const SOLID_FRICTION := 0.75  ## speed along the face kept
-const CANOPY_KEEP := 0.2  ## speed kept going into leaves
-const CANOPY_BOUNCE := 0.05  ## normal speed kept coming back out
+## Speed and spin kept through a crown of leaves, as Links 2003's canopy
+## hit on a tree picture: (alpha / 255 * (1 - 0.7) + 0.7) * 0.9 for its
+## trees' opaque leaves (LinksObjects.CANOPY_KEPT, docs/formats/physics.md).
+## The ball keeps its line: leaves slow it, they don't stop it dead.
+const CANOPY_KEEP := 0.9
 const OBSTACLE_GAP := 0.01  ## m; keeps the ball off the face it hit
 const FLAT_TOP := 0.7  ## normal y above which the ball can rest on a solid
 
@@ -134,7 +137,7 @@ static func bounce(s: BallState, ground_normal: Vector3, surface: int) -> void:
 
 
 ## Mirrors olcore::hit_obstacle: a solid sends the ball back with some of its
-## speed; a canopy soaks up most of it, so the ball drops. `hit` comes from
+## speed; a canopy slows it on its line, as Links 2003's leaves. `hit` comes from
 ## CourseTerrain.obstacle_hit_into().
 static func hit_obstacle(s: BallState, hit: ObstacleField.Hit) -> void:
 	var n: Vector3 = hit.normal
@@ -146,8 +149,8 @@ static func hit_obstacle(s: BallState, hit: ObstacleField.Hit) -> void:
 		s.velocity = vt * SOLID_FRICTION - n * (vn * SOLID_RESTITUTION)
 		s.spin *= 0.5
 	else:
-		s.velocity = vt * CANOPY_KEEP - n * (vn * CANOPY_BOUNCE)
-		s.spin *= 0.2
+		s.velocity *= CANOPY_KEEP
+		s.spin *= CANOPY_KEEP
 
 
 ## Mirrors olcore::simulate_shot: flight, bounces and roll over the terrain

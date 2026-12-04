@@ -14,7 +14,7 @@ namespace olcore {
 
 enum class ObstacleKind {
   Solid = 0,   // trunks, walls: the ball bounces off
-  Canopy = 1,  // leaves: the ball loses most of its speed and drops
+  Canopy = 1,  // leaves: the ball keeps its line, slowed as Links 2003 slows it
 };
 
 struct ObstacleHit {

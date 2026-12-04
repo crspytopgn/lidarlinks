@@ -1413,7 +1413,8 @@ func _struck(rec: ShotRecord, club: Club, power: float, accuracy: float, result:
 		if _pip:
 			_place_pip_camera()
 		hud.overlay.show_pip(_pip)
-	hud.show_message("")
+	hud.show_message(WHIFF_MESSAGE if _whiffed else "", 4.0 if _whiffed else 0.0)
+	_whiffed = false
 	hud.hint.text = "Space or click: skip"
 	state = State.FLIGHT
 	_update_tour()
@@ -2231,7 +2232,16 @@ func _on_mouse_stroke(stroke: LinksMouse.Stroke) -> void:
 	var mw := RoundReplay.mouse_outcome(stroke, round_seed, record.shots.size(), help)
 	_mouse_stroke = stroke
 	var inputs := RoundReplay.mouse_inputs(stroke, mw)
+	# Links 2003's whiff: the mouse wandered too far sideways as the club
+	# came down, so it missed the ball (power 0, a stroke). Say so, or it
+	# looks like the ball refused to move.
+	_whiffed = mw.whiff
 	play_shot(inputs.x, inputs.y)
+
+
+## The mouse swing just played missed the ball (LinksMouse.Outcome.whiff).
+var _whiffed := false
+const WHIFF_MESSAGE := "Whiff! The club missed the ball: keep the mouse straight as you swing through."
 
 
 func _on_mouse_stroke_cancelled() -> void:

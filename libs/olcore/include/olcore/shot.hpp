@@ -65,7 +65,7 @@ struct ShotResult {
 void bounce(Vec3& velocity, Vec3& spin, Vec3 n, Surface surface, const BallParams& p);
 
 // Resolves the ball meeting an obstacle in place. A solid sends it back
-// with some of its speed; a canopy soaks up most of it, so the ball drops.
+// with some of its speed; a canopy slows it on its line, as Links 2003's leaves.
 // Generic values, to be tuned against the original game.
 void hit_obstacle(Vec3& velocity, Vec3& spin, const ObstacleHit& hit);
 
