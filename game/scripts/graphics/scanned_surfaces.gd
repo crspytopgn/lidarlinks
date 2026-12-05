@@ -106,7 +106,8 @@ static func parse(text: String) -> Dictionary:
 			continue
 		out[str(name)] = {"title": str(s.get("title", "")), "albedo": str(s["albedo"]),
 			"normal": str(s.get("normal", "")), "roughness": str(s.get("roughness", "")),
-			"size_m": clampf(float(s.get("size_m", 2.0)), 0.1, 20.0)}
+			"size_m": clampf(float(s.get("size_m", 2.0)), 0.1, 20.0),
+			"albedo_scale": clampf(float(s.get("albedo_scale", 1.0)), 0.1, 2.0)}
 	return out
 
 
@@ -154,6 +155,10 @@ static func triplanar_material(slot: String, fallback: Material) -> Material:
 static func _base(s: Dictionary, fallback: Material) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = FreeAssets.megascans_surface(s["albedo"])
+	# A scan shot brighter than the real surface is brought down to it
+	# (the manifest's linear "albedo_scale").
+	var k := float(s.get("albedo_scale", 1.0))
+	m.albedo_color = Color(k, k, k).linear_to_srgb()
 	var n := FreeAssets.megascans_surface(s["normal"], true)
 	if n != null:
 		m.normal_enabled = true

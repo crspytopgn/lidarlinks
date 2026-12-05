@@ -178,6 +178,7 @@ func _process(_delta: float) -> bool:
 	_run("feet_on_slopes", _test_feet_on_slopes)
 	_run("strike_centred", _test_strike_centred)
 	_run("new_ball_pose", _test_new_ball_pose)
+	_run("one_hole_polish", _test_one_hole_polish)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PlayerProfiles.path))
 	if _failures > 0:
 		print("%d check(s) failed" % _failures)
@@ -8129,3 +8130,55 @@ func _test_strike_centred() -> void:
 			"the swing stops on the frame of impact and signals it (%s)" % [hits])
 		golfer.struck.disconnect(on_hit)
 		golfer.queue_free()
+
+
+## The one-hole 2K25 pass: the course's sound stage, the club's swish,
+## the gallery's clothes and the lite tree cards' real-size leaves.
+func _test_one_hole_polish() -> void:
+	# Sound stage: strikes carry the course's echo, far sounds go through
+	# the air filter, the rest play dry (headless runs aren't the browser).
+	_check(CourseAudio.bus_for("hit_driver") == CourseAudio.COURSE, "a strike carries the course's echo")
+	_check(CourseAudio.bus_for("footsteps") == &"Master", "footsteps play dry")
+	_check(CourseAudio.bus_for("land_fairway", -14.0) == CourseAudio.FAR, "a far bounce is heard through the air")
+	_check(AudioServer.get_bus_index(CourseAudio.COURSE) > 0 and AudioServer.get_bus_index(CourseAudio.FAR) > 0, "the course buses exist")
+	# The swish: takes, and a lead that lines its peak up with the strike.
+	var bank := FreeSoundBank.new()
+	_check(bank.takes("swish").size() >= 3, "swish takes")
+	var driver := Club.new("Driver", "Dr", 70.0, 11.0, 2600.0, 250.0, 270.0)
+	var wedge := Club.new("Pitching wedge", "PW", 45.0, 25.0, 8500.0, 120.0, 125.0)
+	_check(FreeSoundBank.swish_lead_s(driver) > FreeSoundBank.swish_lead_s(wedge), "the deeper driver swish starts earlier (played slower)")
+	_check(absf(FreeSoundBank.swish_lead_s(wedge) * 1.08 - FreeSoundBank.SWISH_LEAD_S) < 1e-4, "a take's peak, at its pitch, is the lead")
+	bank.free()
+	# The gallery dresses like a tour crowd: mostly white, navy, light blue,
+	# grey and black, very little orange, yellow or purple.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var loud := 0
+	var calm := 0
+	var same := 0
+	var calm_colours := [PlayerLook.CLOTH_COLOURS[0][1], PlayerLook.CLOTH_COLOURS[1][1], PlayerLook.CLOTH_COLOURS[2][1],
+		PlayerLook.CLOTH_COLOURS[3][1], PlayerLook.CLOTH_COLOURS[4][1], PlayerLook.CLOTH_COLOURS[12][1]]
+	for i in 2000:
+		var top := PlayerLook.gallery_top(rng)
+		var bottom := PlayerLook.gallery_bottom(rng, top)
+		if top == bottom:
+			same += 1
+		if top in [PlayerLook.CLOTH_COLOURS[9][1], PlayerLook.CLOTH_COLOURS[10][1], PlayerLook.CLOTH_COLOURS[14][1]]:
+			loud += 1
+		if top in calm_colours:
+			calm += 1
+	_check(loud < 120 and calm > 1300, "gallery shirts mostly calm: %d calm, %d loud of 2000" % [calm, loud])
+	_check(same < 10, "shirt and trousers differ: %d the same" % same)
+	var spectator := PlayerLook.spectator(12345)
+	_check(spectator.top != spectator.bottom, "a spectator's shirt and trousers differ")
+	# Lite scanned trees: grown cards repeat their cluster instead of
+	# magnifying it, so the leaves keep their size.
+	if ScannedTree.available("red_oak"):
+		var lite := ScannedTree.build("red_oak", false, true)
+		var arrays := lite.surface_get_arrays(1)
+		var tiles: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+		var rects: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		_check(tiles.size() == (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() and tiles[0].x >= 2.0, "lite cards repeat their cluster: %s" % (tiles[0] if tiles.size() > 0 else Vector2.ZERO))
+		_check(rects.size() == tiles.size() * 4, "each lite corner knows its cluster's rect")
+		var full := ScannedTree.build("red_oak", false, false)
+		_check(full.surface_get_arrays(1)[Mesh.ARRAY_TEX_UV2] == null, "full trees keep plain cards")

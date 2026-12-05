@@ -33,6 +33,7 @@ const STEMS := {
 	&"crowd_ooh": "ooh",
 	&"footsteps": "footsteps",
 	&"club": "club",
+	&"swish": "swish",
 }
 
 ## Level of each sound in the mix (dB), and how far its pitch may wander.
@@ -40,8 +41,22 @@ const VOLUME_DB := {
 	&"putt": -4.0, &"lie_rough": -5.0, &"lie_sand": -3.0, &"land_grass": -10.0, &"land_fairway": -10.0, &"land_green": -12.0,
 	&"land_sand": -9.0, &"cup": -3.0, &"splash": -4.0, &"applause": -6.0, &"crowd_tee": -9.0,
 	&"crowd_cheer": -5.0, &"crowd_roar": -3.0, &"crowd_groan": -6.0, &"crowd_ooh": -6.0,
-	&"footsteps": -14.0, &"club": -12.0,
+	&"footsteps": -14.0, &"club": -12.0, &"swish": -13.0,
 }
+## The swish takes peak (the club at the ball) this long into the sound
+## (tools/audio/synth_swing.py IMPACT_S): start one that long before the
+## strike.
+const SWISH_LEAD_S := 0.34
+## How long before the strike to start the swish for `club`, in seconds
+## (the take is played at that club's pitch, which stretches it).
+static func swish_lead_s(club: Club) -> float:
+	var kind := SoundBank.club_kind(club) if club != null else &"iron"
+	return SWISH_LEAD_S / float(SWISH_PITCH.get(kind, 1.0))
+
+
+## Swish pitch by club: the longer, faster driver's rush is deeper and
+## fuller than a wedge's short, sharp one.
+const SWISH_PITCH := {&"driver": 0.9, &"wood": 0.95, &"iron": 1.0, &"wedge": 1.08}
 const PITCH_SPREAD := 0.04
 const CROWD_PITCH_SPREAD := 0.02
 const MAX_TAKES := 8
@@ -107,6 +122,17 @@ func _play_event(event: StringName, detail: Dictionary) -> void:
 				_play(&"lie_rough", gain + (0.0 if lie == Surface.Type.DEEP_ROUGH else -4.0))
 		&"putt":
 			_play(&"putt", 0.0)
+		&"swish":
+			# The club through the air before the strike: louder with the
+			# swing's power, none for a putt. "from_s" starts it part way in.
+			var club: Club = detail.get("club")
+			var kind := SoundBank.club_kind(club) if club != null else &"iron"
+			if kind == &"putter":
+				return
+			var power := clampf(float(detail.get("power", 1.0)), 0.0, 1.2)
+			if power < 0.25:
+				return
+			_play(&"swish", linear_to_db(0.35 + 0.65 * power), float(detail.get("from_s", 0.0)), float(SWISH_PITCH.get(kind, 1.0)))
 		&"land":
 			var surface := int(detail.get("surface", Surface.Type.FAIRWAY))
 			var speed := float(detail.get("speed", 20.0))
@@ -129,7 +155,7 @@ func _play_event(event: StringName, detail: Dictionary) -> void:
 
 
 ## Plays one take of `event` (a key of STEMS), `gain_db` above its level.
-func _play(event: StringName, gain_db: float) -> void:
+func _play(event: StringName, gain_db: float, from_s := 0.0, pitch := 1.0) -> void:
 	var stem: String = STEMS.get(event, "")
 	var list := takes(stem)
 	if list.is_empty():
@@ -142,7 +168,8 @@ func _play(event: StringName, gain_db: float) -> void:
 	p.stream = list[i]
 	p.volume_db = float(VOLUME_DB.get(event, 0.0)) + gain_db + _distance_db
 	var spread := CROWD_PITCH_SPREAD if stem in ["applause", "tee", "cheer", "roar", "groan", "ooh"] else PITCH_SPREAD
-	p.pitch_scale = 1.0 + _rng.randf_range(-spread, spread)
+	p.pitch_scale = pitch * (1.0 + _rng.randf_range(-spread, spread))
+	p.bus = CourseAudio.bus_for(stem, _distance_db)
 	add_child(p)
 	p.finished.connect(p.queue_free)
-	p.play()
+	p.play(maxf(from_s, 0.0))

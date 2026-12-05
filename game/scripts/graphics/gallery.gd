@@ -623,7 +623,6 @@ func _build_cards(hole: HoleData, lines: Array[PackedVector3Array], people: Arra
 	mm.use_custom_data = true
 	mm.mesh = quad
 	mm.instance_count = spots.size()
-	var trousers := [0, 2, 3, 4, 5, 6, 1]
 	var heights := PackedFloat32Array()
 	for i in spots.size():
 		var h := clampf(rng.randfn(1.72, 0.09), 1.5, 1.98)
@@ -633,8 +632,9 @@ func _build_cards(hole: HoleData, lines: Array[PackedVector3Array], people: Arra
 		var focus := hole.pin if spots[i].distance_to(hole.pin) < GREEN_SEARCH + GREEN_MARGIN + 10.0 else hole.tee
 		var yaw := facing_yaw(spots[i], focus) + rng.randf_range(-0.3, 0.3)
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(h * w, h, h)), spots[i]))
-		mm.set_instance_color(i, PlayerLook.CLOTH_COLOURS[rng.randi_range(0, PlayerLook.CLOTH_COLOURS.size() - 1)][1])
-		var legs: Color = PlayerLook.CLOTH_COLOURS[trousers[rng.randi_range(0, trousers.size() - 1)]][1]
+		var top := PlayerLook.gallery_top(rng)
+		mm.set_instance_color(i, top)
+		var legs := PlayerLook.gallery_bottom(rng, top)
 		mm.set_instance_custom_data(i, Color(legs.r, legs.g, legs.b, rng.randf()))
 	_card_home = spots
 	var node := MultiMeshInstance3D.new()
@@ -1491,8 +1491,9 @@ func _seat_crowd(stand: Node3D, seed_value: int, width: float) -> void:
 		# The people face the stand's -z (the green), turned a little.
 		var yaw := rng.randf_range(-0.25, 0.25)
 		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(Vector3(h, h, h)), at))
-		mm.set_instance_color(i, PlayerLook.CLOTH_COLOURS[rng.randi_range(0, PlayerLook.CLOTH_COLOURS.size() - 1)][1])
-		var legs: Color = PlayerLook.CLOTH_COLOURS[rng.randi_range(0, PlayerLook.CLOTH_COLOURS.size() - 1)][1]
+		var top := PlayerLook.gallery_top(rng)
+		mm.set_instance_color(i, top)
+		var legs := PlayerLook.gallery_bottom(rng, top)
 		mm.set_instance_custom_data(i, Color(legs.r, legs.g, legs.b, rng.randf()))
 	var mi := MultiMeshInstance3D.new()
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED

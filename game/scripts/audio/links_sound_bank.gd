@@ -143,4 +143,8 @@ func _play_event(event: StringName, gain_db: float, detail: Dictionary) -> void:
 		p.finished.connect(p.queue_free)
 	p.stream = stream
 	p.volume_db = gain_db
+	# The course's echo on the strike and the crowd, the air on far sounds
+	# (CourseAudio), as for the free sounds.
+	var echoed := event == &"hit" or event == &"putt" or event == &"splash" or CROWD_EVENTS.has(event)
+	p.bus = CourseAudio.bus_for("hit_iron" if echoed else "", gain_db)
 	p.play()

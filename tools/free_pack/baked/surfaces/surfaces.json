@@ -13,21 +13,24 @@
    "size_m": 2.0,
    "albedo": "Concrete034_albedo.webp",
    "normal": "Concrete034_normal.webp",
-   "roughness": "Concrete034_roughness.webp"
+   "roughness": "Concrete034_roughness.webp",
+   "albedo_scale": 0.62
   },
   "path@desert": {
    "title": "Concrete034",
    "size_m": 2.0,
    "albedo": "Concrete034_albedo.webp",
    "normal": "Concrete034_normal.webp",
-   "roughness": "Concrete034_roughness.webp"
+   "roughness": "Concrete034_roughness.webp",
+   "albedo_scale": 0.62
   },
   "path@tropical": {
    "title": "Concrete034",
    "size_m": 2.0,
    "albedo": "Concrete034_albedo.webp",
    "normal": "Concrete034_normal.webp",
-   "roughness": "Concrete034_roughness.webp"
+   "roughness": "Concrete034_roughness.webp",
+   "albedo_scale": 0.62
   },
   "deck": {
    "title": "Planks023A",

@@ -24,7 +24,7 @@ const CELL_METRES := Vector2(1.0, 2.0)
 const SHADER := preload("res://shaders/crowd_card.gdshader")
 ## Bump when the bake's look changes (people, poses, light, cell size), so
 ## atlases kept from an older bake are made again.
-const BAKE_VERSION := 1
+const BAKE_VERSION := 2
 ## Where a baked atlas is kept between rounds and visits: the bake makes
 ## sixteen people and draws them for a few dozen frames, seconds in a
 ## browser, behind the loading card of every first round.

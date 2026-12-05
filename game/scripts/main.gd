@@ -323,6 +323,7 @@ var scenery: Scenery
 var settings_panel: SettingsPanel
 var pause_menu: PauseMenu
 var photo_mode: PhotoMode
+var look_check: LookCheck
 ## The time of day the settings had before photo mode changed it.
 var _time_before_photo := -1
 var ambience: CourseAmbience
@@ -1262,6 +1263,8 @@ func play_shot(power: float, accuracy: float, monitor: OpenConnect.Launch = null
 	if is_pure_strike(power, accuracy, club.is_putter, _chip, monitor != null or (round_setup != null and round_setup.is_computer(shooter))):
 		_strike_sound["power"] = 1.15  # flushed: the strike rings out, nothing on screen
 	_launch_wait = _impact_wait(club.is_putter) if not struck else 0.0
+	if not struck and not club.is_putter and golfer != null:
+		_play_swish(club, power, golfer.impact_delay())
 	if _launch_wait <= 0.0:
 		sounds.play_detail(&"hit", _strike_sound)
 	shot_from = ball_at
@@ -1606,6 +1609,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_F1:
 					_show_controls = not _show_controls
 					_fold_hints()
+					get_viewport().set_input_as_handled()
+					return
+				KEY_F9:
+					_run_look_check()
 					get_viewport().set_input_as_handled()
 					return
 				KEY_F11:
@@ -2320,6 +2327,26 @@ func _on_mouse_stroke_cancelled() -> void:
 ## brings the club to it. Putts too: the putter goes back and through
 ## with the stroke (FreeGolfer.PUTT_TOP).
 var _swing_top := 0.0
+var _swished := false  ## this swing's swish has started
+## From the mouse's downswing starting to the club reaching the ball, about.
+const MOUSE_SWISH_S := 0.2
+
+
+## Starts the club's swish through the air so that it peaks `to_impact_s`
+## from now, when the club reaches the ball (part way in if that's sooner
+## than the swish's own lead).
+func _play_swish(club: Club, power: float, to_impact_s: float) -> void:
+	if sounds == null:
+		return
+	var lead := FreeSoundBank.swish_lead_s(club)
+	var detail := {"club": club, "power": power}
+	if to_impact_s <= 0.05:
+		return
+	if to_impact_s >= lead:
+		get_tree().create_timer(to_impact_s - lead).timeout.connect(sounds.play_detail.bind(&"swish", detail))
+	else:
+		detail["from_s"] = (lead - to_impact_s) * float(FreeSoundBank.SWISH_PITCH.get(SoundBank.club_kind(club), 1.0))
+		sounds.play_detail(&"swish", detail)
 
 
 func _follow_swing() -> void:
@@ -2337,6 +2364,11 @@ func _follow_swing() -> void:
 				golfer.follow_backswing(h / top)
 		elif c.phase == LinksMouse.Phase.DOWNSWING and _swing_top > 0.5:
 			golfer.follow_downswing(1.0 - clampf(h / _swing_top, 0.0, 1.0))
+			if not _swished and not clubs[club_index].is_putter:
+				# The mouse is bringing the club down: its swish peaks about
+				# when a real downswing would reach the ball.
+				_swished = true
+				_play_swish(clubs[club_index], clampf(_swing_top / maxf(top, 1.0), 0.0, 1.0), MOUSE_SWISH_S)
 		return
 	match hud.meter.phase:
 		SwingMeter.Phase.BACKSWING:
@@ -2348,6 +2380,7 @@ func _follow_swing() -> void:
 
 func _on_backswing_started() -> void:
 	_swing_top = 0.0
+	_swished = false
 	_quiet_advice()
 	if golfer and not clubs[club_index].is_putter:
 		golfer.play(&"backswing")
@@ -4500,6 +4533,9 @@ func _build_world() -> void:
 	pause_menu.restart_pressed.connect(_on_pause_restart)
 	pause_menu.menu_pressed.connect(_quit_to_menu)
 	pause_menu.photo_pressed.connect(_open_photo_mode)
+	pause_menu.look_check_pressed.connect(_run_look_check)
+	look_check = LookCheck.new()
+	add_child(look_check)
 	photo_mode = PhotoMode.new()
 	add_child(photo_mode)
 	photo_mode.time_changed.connect(_photo_time)
@@ -4554,6 +4590,16 @@ func _open_photo_mode() -> void:
 	photo_mode.time_of_day = graphics.time_of_day
 	_time_before_photo = graphics.time_of_day
 	photo_mode.open(camera, hide_nodes)
+
+
+## Look check (pause menu or F9): the fixed views of this hole saved as
+## pictures, to compare a device's frames with the cloud's (LookCheck).
+func _run_look_check() -> void:
+	if hole == null or look_check == null or look_check.running or state != State.AIM:
+		return
+	pause_menu.close()
+	look_check.finished.connect(func(note: String) -> void: hud.hint.text = note, CONNECT_ONE_SHOT)
+	look_check.run(self)
 
 
 ## Relights the course for the time photo mode stepped to; only for the
