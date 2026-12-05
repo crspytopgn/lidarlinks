@@ -406,7 +406,8 @@ func show_message(text: String, seconds := 0.0) -> void:
 func fold_hints(folded: bool) -> void:
 	hints_folded = folded
 	hint.visible = not folded
-	hint_tab.visible = folded
+	# A touch screen has no F1 to bring the keys back: nothing in their place.
+	hint_tab.visible = folded and not touch_pad.visible
 
 
 ## Shows a caption for a sound, such as "[Golfer: Great Shot]".

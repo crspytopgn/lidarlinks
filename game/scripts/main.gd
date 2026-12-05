@@ -203,6 +203,18 @@ var _drive_stick := Vector2.ZERO
 ## The shot read-outs put away while driving, to show again after.
 var _drive_hidden: Array[CanvasItem] = []
 var _touch_from := Vector2.ZERO
+## A finger down on the course while aiming (index, -1 for none): it aims
+## there only when it lifts as a tap (TOUCH_AIM_TAP_PX, TOUCH_AIM_TAP_MS).
+var _aim_tap_index := -1
+var _aim_tap_from := Vector2.ZERO
+var _aim_tap_ms := 0
+var _aim_tap_moved := 0.0
+## A tap aims only if the finger moved less than this (screen pixels) and
+## lifted within this many ms: a thumb resting on the glass, the start of a
+## swipe or a pinch, or a press held to look, re-aimed the shot and swapped
+## the driver for a lob wedge (Michael's iPhone, 2026-12-05).
+const TOUCH_AIM_TAP_PX := 24.0
+const TOUCH_AIM_TAP_MS := 450
 ## That finger's touch started the PowerStroke meter; dragging it back
 ## instead turns the meter off and swings with the swipe.
 var _touch_started_meter := false
@@ -1924,7 +1936,10 @@ func aim_at(spot: Vector3) -> void:
 ## shot read as a debug screen next to 2K25's clean frame.
 func _fold_hints() -> void:
 	if hud != null and hud.is_node_ready():
-		hud.fold_hints(graphics.broadcast() and (hole_index > 0 or strokes > 0) and not _show_controls)
+		# On a touch screen too: the line is tiny on a phone and the Swing
+		# button's own card has shown how it goes.
+		var folds := graphics.broadcast() or hud.touch_pad.visible
+		hud.fold_hints(folds and (hole_index > 0 or strokes > 0) and not _show_controls)
 
 
 ## The hole's score name as said on screen: "Birdie!" under par, a plain
@@ -2074,6 +2089,26 @@ func _over_button(at: Vector2) -> bool:
 const TOUCH_CONTROLS: Array[String] = ["BaseButton", "LineEdit", "TextEdit", "Range", "ItemList", "Tree", "TabBar"]
 
 
+## The finger that landed on the course lifts at `at`: a quick tap that
+## stayed put, once the shot is set up (_aim_ready_ms, as the swing waits:
+## a tap meant to skip the last shot's result can land just as this one is
+## set up), aims there. Anything else (a press held, a swipe, a pinch) does
+## nothing.
+func _end_aim_tap(at: Vector2) -> void:
+	_aim_tap_index = -1
+	var now := Time.get_ticks_msec()
+	if not touch_aim_is_tap(maxf(_aim_tap_moved, at.distance_to(_aim_tap_from)), now - _aim_tap_ms):
+		return
+	if _aim_tap_ms < _aim_ready_ms or not _can_click_aim() or hud.scorecard.visible:
+		return
+	_touch_aim(_aim_tap_from)
+
+
+## Whether a touch that moved `moved` px over `ms` milliseconds is a tap.
+static func touch_aim_is_tap(moved: float, ms: int) -> bool:
+	return moved < TOUCH_AIM_TAP_PX and ms <= TOUCH_AIM_TAP_MS
+
+
 ## A tap on the course while aiming aims there (right-click's job with a
 ## mouse), on the Tour hole map too.
 func _touch_aim(at: Vector2) -> void:
@@ -2114,7 +2149,11 @@ func _touch_swing_input(event: InputEvent) -> bool:
 					elif camera.flying():
 						_on_swing_pressed()  # ends the flyover
 					elif not hud.swing_button.covers(t.position):
-						_touch_aim(t.position)
+						# Aims when it lifts as a tap (_end_aim_tap).
+						_aim_tap_index = t.index
+						_aim_tap_from = t.position
+						_aim_tap_ms = Time.get_ticks_msec()
+						_aim_tap_moved = 0.0
 					elif _target_view.busy():
 						_on_swing_pressed()  # back behind the ball first
 					elif _can_start_swing() and Time.get_ticks_msec() >= _aim_ready_ms:
@@ -2132,6 +2171,9 @@ func _touch_swing_input(event: InputEvent) -> bool:
 					_on_swing_pressed()
 					return true
 			return false
+		if t.index == _aim_tap_index:
+			_end_aim_tap(t.position)
+			return true
 		if t.index != _touch_index:
 			return false
 		_touch_index = -1
@@ -2141,6 +2183,9 @@ func _touch_swing_input(event: InputEvent) -> bool:
 		return true
 	if event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
+		if d.index == _aim_tap_index:
+			_aim_tap_moved = maxf(_aim_tap_moved, d.position.distance_to(_aim_tap_from))
+			return true
 		if d.index != _touch_index:
 			return false
 		var at := AnalogSwing.touch(_touch_from, d.position, get_viewport().get_visible_rect().size.y)
