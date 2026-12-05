@@ -128,6 +128,10 @@ const SWING_CLIPS: Array[StringName] = [&"backswing", &"swing", &"backswing_iron
 ## Where the ball sits in the rig (GolferRig): a taller or shorter golfer is
 ## scaled about this point, so the club still meets the ball.
 const BALL := Vector3(0.0, 0.0, -0.75)
+## Round the rig's root (on the ground under the hips), the space a body
+## can fill in any pose: 1.4 m out each way for arms and a long stride,
+## from under the ground (a sunk foot) to arms overhead on a tall person.
+const BODY_REACH := AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 3.0, 2.8))
 ## The left hand's bones, for the glove (with hand_l).
 const GLOVE_FINGERS := ["thumb", "index", "middle", "ring", "pinky"]
 ## Clips with alternatives baked as name_2, name_3 (Michael's takes): one
@@ -194,6 +198,7 @@ var _rng := RandomNumberGenerator.new()
 var _speed := 1.0
 var _feet: GolferFeet
 var _hands: GolferHands
+var _wrists: GolferWrists  ## forearm roll kept in range (the shoulder takes the rest)
 var _twist: GolferTwist
 var _cloth: GolferCloth
 ## Forearm and neck muscles working through the swing; none on spectators.
@@ -249,6 +254,10 @@ static func create(p_look: PlayerLook = null, p_texture_cap := 0) -> FreeGolfer:
 	golfer._hands = GolferHands.new()
 	golfer._skeleton.add_child(golfer._hands)
 	golfer._hands.read_grips(golfer._skeleton, player)
+	# After the hand IK: a forearm rolled past its range turns at the
+	# shoulder instead, the hand (and club) held where it is.
+	golfer._wrists = GolferWrists.new()
+	golfer._skeleton.add_child(golfer._wrists)
 	golfer._skeleton.skeleton_updated.connect(golfer._on_probe_pose)
 	# After the AnimationPlayer each frame: _process draws the frame of impact.
 	golfer.process_priority = 1
@@ -279,10 +288,37 @@ static func create(p_look: PlayerLook = null, p_texture_cap := 0) -> FreeGolfer:
 	return golfer
 
 
+## Every clip's body in the skeleton's frame: the root's travel in all of
+## `player`'s clips, grown by BODY_REACH (a body standing or crouched, arms
+## overhead or reaching to the turf, round its root). The culling box of
+## the meshes that carry blend shapes (apply_look).
+static func pose_bounds(player: AnimationPlayer) -> AABB:
+	if player.has_meta(&"pose_bounds"):
+		return player.get_meta(&"pose_bounds")
+	var lo := Vector3.ZERO
+	var hi := Vector3.ZERO
+	for anim_name in player.get_animation_list():
+		var anim := player.get_animation(anim_name)
+		for tr in anim.get_track_count():
+			if anim.track_get_type(tr) != Animation.TYPE_POSITION_3D:
+				continue
+			if not String(anim.track_get_path(tr)).ends_with(":Root"):
+				continue
+			for k in anim.track_get_key_count(tr):
+				var at: Vector3 = anim.track_get_key_value(tr, k)
+				lo = lo.min(at)
+				hi = hi.max(at)
+	var box := AABB(lo + BODY_REACH.position, hi - lo + BODY_REACH.size)
+	player.set_meta(&"pose_bounds", box)
+	return box
+
+
 ## Dresses and shapes the golfer: replaces the body, clothes and hair
 ## meshes, moves the joints to the new shape and scales to the height.
 func apply_look(p_look: PlayerLook) -> void:
 	look = p_look
+	if _wrists:
+		_wrists.reset()
 	tempo = tempo_of(p_look)
 	var parts := GolferParts.shared()
 	for node in _look_nodes:
@@ -388,6 +424,12 @@ func apply_look(p_look: PlayerLook) -> void:
 			mi.material_override = mat
 		if binds.is_empty():
 			mi.mesh = GolferTwist.correct(mi.mesh, names, _skeleton)
+		if mi.mesh.get_blend_shape_count() > 0:
+			# A mesh with blend shapes is culled by a fixed box, not by its
+			# bones' boxes, and the rest pose's box loses the head in a
+			# crouched read and the whole body when a routine walks him
+			# metres from where the rig stands: the box must hold every pose.
+			mi.custom_aabb = pose_bounds(_player)
 		_skeleton.add_child(mi)
 		mi.skeleton = NodePath("..")
 		_twist.add_fix_mesh(mi)

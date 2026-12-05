@@ -54,6 +54,7 @@ var _jobs: Array = []
 var _job := -1
 var _wait := 0
 var _slope := Vector2.ZERO  ## GROUND_SLOPE (gx, gz)
+var _arms: CrowdArms  ## CROWD_ARMS: on for the idle, off for reactions
 
 
 func _initialize() -> void:
@@ -118,6 +119,13 @@ func _initialize() -> void:
 	if true:  # level ground unless GROUND_SLOPE says otherwise, as in the game
 		var at := FreeGolfer.BALL
 		_golfer.set_ground(func(x: float, z: float) -> float: return gx * (x - at.x) + gz * (z - at.z))
+	# CROWD_ARMS=folded|behind|pockets|hanging: a spectator, clubs put
+	# away, with that arm pose on (Gallery's people).
+	var crowd := OS.get_environment("CROWD_ARMS")
+	if crowd != "":
+		_golfer._hide_clubs()
+		_arms = CrowdArms.new(CrowdArms.Pose[crowd.to_upper()])
+		_golfer._skeleton.add_child(_arms)
 	_player = _golfer.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	var ball := MeshInstance3D.new()
@@ -179,7 +187,10 @@ func _bone(name: String) -> Vector3:
 func _run(job: Array) -> void:
 	var clip: StringName = job[1]
 	_golfer._iron = String(clip).ends_with("_iron")
-	_golfer._show_putter(String(clip).contains("putt") or clip == &"read")
+	if _arms:
+		_arms.influence = 1.0 if clip == &"idle" else 0.0
+	else:
+		_golfer._show_putter(String(clip).contains("putt") or clip == &"read")
 	_player.play(clip)
 	_player.seek(0.0, true)
 	if _golfer._hands:

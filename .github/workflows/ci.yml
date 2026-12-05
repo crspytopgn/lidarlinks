@@ -241,6 +241,17 @@ jobs:
           if grep -E "SCRIPT ERROR|Parse Error|Compile Error|Failed to load script" godot-tests.log; then exit 1; fi
           grep -q "GODOT TESTS PASSED" godot-tests.log
 
+      # Every golfer and spectator clip on every body, flat and on a slope:
+      # joints in range, facing, no limb or club through the body, hands on
+      # the club (tests/animation_audit.gd).
+      - name: Animation audit
+        run: |
+          for slope in 0,0 0.12,0.12; do
+            ~/godot/godot --headless --fixed-fps 60 --path game -s res://tests/animation_audit.gd -- slope=$slope 2>&1 | tee audit.log
+            if grep -E "SCRIPT ERROR|Parse Error|Compile Error|Failed to load script" audit.log; then exit 1; fi
+            grep -q "ANIMATION AUDIT PASSED" audit.log
+          done
+
       # Headless runs never compile shaders, so render real frames with Mesa's
       # software drivers: Compatibility (what the web build uses) on llvmpipe
       # and Forward+ on lavapipe. Script and shader errors fail the step.
