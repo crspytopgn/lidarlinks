@@ -70,14 +70,15 @@ Sunlit turf and sky, mean sRGB of a patch in the Photoreal afternoon:
 
 | Region | 2K25 | Real photos (Lab) | Ours, 2026-12-05 |
 |---|---|---|---|
-| Tee, sunlit | 137 / 147 / 91 (saturation 0.38) | 56 / -16 / 31 | 126 / 148 / 67 (saturation 0.55) |
+| Tee, sunlit | 137 / 147 / 91 (saturation 0.38) | 56 / -16 / 31 | 135 / 148 / 87 (saturation 0.42; was 126 / 148 / 67, 0.55) |
 | Fairway, sunlit | 95 / 111 / 66 | | |
 | Sky, upper third | 152 / 179 / 196 | 75 / -2 / -27 | 165 / 200 / 232 |
 
-Our turf is about 45% more saturated and yellower than both 2K25 and real
-photos (b* 42 against 30). The owner turned down a whole-frame photo grade
-on 2026-11-24 ("I want the original"), so this stays his call; see the open
-questions.
+Our turf was about 45% more saturated and yellower than both 2K25 and real
+photos (b* 42 against 30). On 2026-12-05 the owner chose to match them:
+`turf_tone.gdshaderinc` keeps 0.45 of the turf's saturation (was 0.62) and
+holds its hue. Only the turf changes; the frame's grade stays as it is (he
+turned down a whole-frame photo grade on 2026-11-24).
 
 Real albedos (linear, the scans are scaled to these, `albedo_scale` in the
 pack manifests):
@@ -150,5 +151,4 @@ with integrated graphics (browser, Edge).
 
 ## Open questions for the owner
 
-- Turf colour: match the measured 2K25 and photo turf (less saturated,
-  a touch warmer) on Photoreal, or keep today's richer green?
+- Turf colour: decided 2026-12-05, matched to 2K25 and photos (see Measured targets).

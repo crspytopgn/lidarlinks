@@ -5,6 +5,12 @@
 // and nudged towards olive (the brightness comes from the exposure).
 // Sand, paths and water are left alone.
 global uniform float turf_tone;
+// How much of the turf's saturation is kept. 0.62 left our sunlit tee at
+// HSV saturation 0.55 against 0.38 in the 2K25 reference shots and about
+// Lab b 42 against 31 in real photos; Michael chose the matched turf
+// (one-hole 2K25 pass, 2026-12-05). Red 0.98 (was 1.05) holds the hue
+// where 2K25 has it (about 71 degrees) rather than drifting olive.
+const float TURF_KEEP = 0.45;
 
 vec3 tone_turf(vec3 c) {
 	if (turf_tone <= 0.0) {
@@ -15,6 +21,6 @@ vec3 tone_turf(vec3 c) {
 	// Above 1 (Compatibility, whose lifted turf read yellower): greyer
 	// still and cooler, taking out the excess yellow (Lab b).
 	float extra = max(turf_tone - 1.0, 0.0);
-	vec3 t = mix(vec3(luma), c, 0.62 - 0.15 * extra) * vec3(1.05, 1.0, 1.04 + 0.3 * extra);
+	vec3 t = mix(vec3(luma), c, TURF_KEEP - 0.15 * extra) * vec3(0.98, 1.0, 1.04 + 0.3 * extra);
 	return mix(c, t, green * min(turf_tone, 1.0));
 }
