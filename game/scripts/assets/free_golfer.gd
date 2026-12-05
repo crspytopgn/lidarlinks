@@ -198,6 +198,7 @@ var _rng := RandomNumberGenerator.new()
 var _speed := 1.0
 var _feet: GolferFeet
 var _hands: GolferHands
+var _wrists: GolferWrists  ## forearm roll kept in range (the shoulder takes the rest)
 var _twist: GolferTwist
 var _cloth: GolferCloth
 ## Forearm and neck muscles working through the swing; none on spectators.
@@ -253,6 +254,10 @@ static func create(p_look: PlayerLook = null, p_texture_cap := 0) -> FreeGolfer:
 	golfer._hands = GolferHands.new()
 	golfer._skeleton.add_child(golfer._hands)
 	golfer._hands.read_grips(golfer._skeleton, player)
+	# After the hand IK: a forearm rolled past its range turns at the
+	# shoulder instead, the hand (and club) held where it is.
+	golfer._wrists = GolferWrists.new()
+	golfer._skeleton.add_child(golfer._wrists)
 	golfer._skeleton.skeleton_updated.connect(golfer._on_probe_pose)
 	# After the AnimationPlayer each frame: _process draws the frame of impact.
 	golfer.process_priority = 1
@@ -312,6 +317,8 @@ static func pose_bounds(player: AnimationPlayer) -> AABB:
 ## meshes, moves the joints to the new shape and scales to the height.
 func apply_look(p_look: PlayerLook) -> void:
 	look = p_look
+	if _wrists:
+		_wrists.reset()
 	tempo = tempo_of(p_look)
 	var parts := GolferParts.shared()
 	for node in _look_nodes:

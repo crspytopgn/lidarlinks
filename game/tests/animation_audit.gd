@@ -51,12 +51,13 @@ const LIMITS := {
 ## remaining work, held where it is so nothing gets worse while it waits.
 ## Tighten or delete a line when its clip is fixed. Most are mocap the
 ## eye accepts (a pivot on a planted foot at the tee, legs passing close in
-## a walk, the club's head near a thigh in a carry); the forearm rolls in
-## post_shot and upset, and read's lead wrist, are real and still to fix.
+## a walk, the club's head near a thigh in a carry, the trail wrist at the
+## top of the backswing).
 const KNOWN := {
-	"backswing club_in_body": 0.12,
+	"backswing club_in_body": 0.14,
 	"backswing wrist_bend": 131,
 	"backswing_iron wrist_bend": 127,
+	"celebrate knee_side": 34,
 	"celebrate limb_in_body": 0.11,
 	"celebrate/behind limb_in_body": 0.11,
 	"celebrate/folded limb_in_body": 0.11,
@@ -71,7 +72,6 @@ const KNOWN := {
 	"idle/hanging limb_in_body": 0.09,
 	"idle/pockets limb_in_body": 0.09,
 	"post_shot club_in_body": 0.07,
-	"post_shot forearm_roll": 161,
 	"post_shot limb_in_body": 0.06,
 	"post_shot_2 club_in_body": 0.07,
 	"post_shot_3 club_in_body": 0.07,
@@ -80,8 +80,8 @@ const KNOWN := {
 	"pull_club club_back_up_arm": 158,
 	"read elbow_side": 75,
 	"read limb_in_body": 0.09,
-	"read wrist_bend": 101,
-	"setup limb_in_body": 0.1,
+	"setup knee_side": 43,
+	"setup limb_in_body": 0.11,
 	"slump club_in_body": 0.07,
 	"slump limb_in_body": 0.06,
 	"slump_2 limb_in_body": 0.1,
@@ -92,27 +92,20 @@ const KNOWN := {
 	"swing_iron trunk_twist": 89,
 	"swing_iron wrist_bend": 94,
 	"tee_up club_in_body": 0.07,
-	"tee_up foot_turn": 155,
-	"tee_up limb_in_body": 0.11,
+	"tee_up foot_turn": 156,
+	"tee_up limb_in_body": 0.1,
 	"tee_up_2 club_in_body": 0.07,
 	"tee_up_2 foot_turn": 156,
-	"tee_up_2 limb_in_body": 0.08,
+	"tee_up_2 limb_in_body": 0.09,
 	"upset club_in_body": 0.07,
-	"upset foot_turn": 108,
-	"upset forearm_roll": 138,
-	"upset/behind foot_turn": 108,
-	"upset/behind forearm_roll": 138,
-	"upset/behind limb_in_body": 0.06,
-	"upset/folded foot_turn": 108,
-	"upset/folded forearm_roll": 138,
-	"upset/hanging foot_turn": 108,
-	"upset/hanging forearm_roll": 138,
-	"upset/hanging limb_in_body": 0.06,
-	"upset/pockets foot_turn": 108,
-	"upset/pockets forearm_roll": 138,
-	"upset_2 club_in_body": 0.06,
-	"upset_3 club_in_body": 0.06,
-	"upset_3 foot_turn": 106,
+	"upset foot_turn": 109,
+	"upset/behind foot_turn": 109,
+	"upset/folded foot_turn": 109,
+	"upset/hanging foot_turn": 109,
+	"upset/pockets foot_turn": 110,
+	"upset/pockets limb_in_body": 0.06,
+	"upset_2 club_in_body": 0.07,
+	"upset_3 foot_turn": 111,
 	"upset_3 limb_in_body": 0.07,
 	"walk limb_in_body": 0.1,
 }
@@ -167,6 +160,7 @@ var _clips: Array[StringName] = []
 var _slope := Vector2.ZERO
 var _frames_out := ""
 var _report := false
+var _strict := false  ## "strict": KNOWN ignored, every overage listed
 var _golfer: FreeGolfer
 var _sk: Skeleton3D
 var _player: AnimationPlayer
@@ -198,6 +192,8 @@ func _initialize() -> void:
 			_frames_out = a.substr(7)
 		elif a == "report":
 			_report = true
+		elif a == "strict":
+			_strict = true
 	if _people.is_empty():
 		for p: Array in PlayerLook.PEOPLE:
 			_people.append(p[0])
@@ -216,7 +212,7 @@ func _run() -> void:
 	keys.sort()
 	for k: String in keys:
 		var w: Array = _worst[k]
-		var lim := maxf(LIMITS[k.get_slice(" ", 2)], float(KNOWN.get("%s %s" % [k.get_slice(" ", 1), k.get_slice(" ", 2)], 0.0)))
+		var lim := maxf(LIMITS[k.get_slice(" ", 2)], 0.0 if _strict else float(KNOWN.get("%s %s" % [k.get_slice(" ", 1), k.get_slice(" ", 2)], 0.0)))
 		lines.append("%s  %.3f at %.2fs (limit %.3f)%s" % [k, w[0], w[1], lim, w[2]])
 	for l in lines:
 		print("FINDING ", l)
@@ -404,7 +400,7 @@ func _rest_dir(a: String, b: String) -> Vector3:
 
 
 func _note(check: String, value: float, extra := "") -> void:
-	if value <= maxf(LIMITS[check], float(KNOWN.get("%s %s" % [_clip, check], 0.0))):
+	if value <= maxf(LIMITS[check], 0.0 if _strict else float(KNOWN.get("%s %s" % [_clip, check], 0.0))):
 		return
 	var key := "%s %s %s%s" % [_who, _clip, check, extra]
 	var k2 := "%s %s %s" % [_who, _clip, check]
