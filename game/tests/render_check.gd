@@ -75,7 +75,15 @@ func _process(_delta: float) -> bool:
 		# The round is ready by now.
 		_game.graphics.dynamic_res = 0
 		_game._apply_graphics()
+	elif _frames == 2 and (CrowdImpostors.baking() or _settle < 5):
+		# The crowd's one-off bake (below) is waited out before the hole
+		# opens too, so the flyover's video memory doesn't count its
+		# viewport either: it read 980 MB to 1034 MB in Forward+ by how far
+		# the bake had got.
+		_settle = 0 if CrowdImpostors.baking() else _settle + 1
+		_frames -= 1
 	elif _frames == 2:
+		_settle = 0
 		_game.start_hole(1)
 		_game.scenery.set_backdrop(_test_horizon())
 	elif _frames == 3:
