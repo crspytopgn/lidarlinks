@@ -7,7 +7,8 @@ extends SceneTree
 ##   godot --path game --rendering-method forward_plus --resolution 1920x1080 \
 ##       -s res://tests/hole_audit.gd -- OUT_DIR [hole] [look] [time]
 ##
-## look: photoreal (default), natural, cinematic, classic or performance.
+## hole: the hole number as the scorecard shows it (default 2, the reference
+## hole). look: photoreal (default), natural, cinematic, classic or performance.
 ## time: a GraphicsSettings.TimeOfDay index. Headless runs draw nothing:
 ## run it under a display (xvfb-run) with a real renderer (lavapipe for
 ## Forward+ in the cloud). Prints "HOLE AUDIT DONE" when the files are in.
@@ -15,7 +16,7 @@ extends SceneTree
 var _game: GolfRound
 var _frames := 0
 var _out := "/tmp/hole_audit"
-var _hole := 1
+var _hole := 2  ## 1-based, as on the scorecard
 var _started := false
 
 
@@ -45,7 +46,7 @@ func _process(_d: float) -> bool:
 			_game.graphics.time_of_day = int(a[3])
 		_game._apply_graphics()
 	elif _frames == 2:
-		_game.start_hole(_hole)
+		_game.start_hole(_hole - 1)
 	elif _frames == 20:
 		_game.camera.end_flyover()
 		if _game.hud.hand_over:

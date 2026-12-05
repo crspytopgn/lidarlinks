@@ -55,7 +55,16 @@ void vertex() {
 	// from above (a flyover, a high camera) the chunks under the camera
 	// don't show as a square brown patch of cards in the ground.
 	float dist_eye = distance(root, camera_pos);
-	float grow = smoothstep(near_start, near_end, dist) * (1.0 - smoothstep(far_start, far_end, dist_eye));
+	float grow = 1.0 - smoothstep(far_start, far_end, dist_eye);
+	// Coming in from the near edge a tuft rises out of the ground, its
+	// sparse tips first, rather than growing squashed: a card squashed to a
+	// few centimetres packs its dense, shaded base into a flat dark
+	// rectangle, and the rough 15 to 25 m out drew as rows of bricks
+	// (one-hole 2K25 pass). Sunk by its height and a little more, so a
+	// tuft on a slope is under the ground on its downhill side too.
+	float rise = smoothstep(near_start, near_end, dist);
+	float card_h = MODEL_MATRIX[1].y;
+	float sink_by = (1.0 - rise) * (card_h + 0.25 * length(MODEL_MATRIX[0].xyz));
 	float phase = INSTANCE_CUSTOM.a * 37.7;
 	float gust = 0.6 + 0.4 * sin(TIME * 1.3 + phase + dot(root.xz, vec2(0.13, 0.11)));
 	float up = 1.0 - UV.y; // 0 at the root, 1 at the top of the card
@@ -66,7 +75,7 @@ void vertex() {
 	// Further off the tufts spread wider, so they close up into a bank
 	// instead of standing apart as clumps with bare ground between them.
 	VERTEX.xz = root.xz + (VERTEX.xz - root.xz) * mix(1.0, SPREAD_FAR, smoothstep(near_end, far_start, dist));
-	VERTEX.y = root.y + (VERTEX.y - root.y) * grow;
+	VERTEX.y = root.y + (VERTEX.y - root.y - sink_by) * grow;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	vec2 lean = MODEL_MATRIX[1].xz / max(MODEL_MATRIX[1].y * NORMAL_LEAN, 1e-5);
 	ground_normal = vec3(lean.x, sqrt(max(1.0 - dot(lean, lean), 0.0)), lean.y);

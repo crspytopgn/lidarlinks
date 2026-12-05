@@ -7,7 +7,7 @@ or camera change is checked against this page before it merges.
 
 ## The reference hole
 
-Kettle Hollow hole 1 (the built-in course, tools/homecourse), the Mixamo
+Kettle Hollow hole 2 (the built-in course, tools/homecourse), the Mixamo
 golfer (Man 1), the Photoreal look on desktop Forward+, afternoon light,
 wind seed 20031. Six fixed views, set by the hole's tee and pin so every
 machine sees the same frame (`LookCheck.VIEWS`):
@@ -32,7 +32,7 @@ How to take them:
 ```
 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 1920x1080x24" \
   godot --path game --rendering-method forward_plus --rendering-driver vulkan \
-  --resolution 1920x1080 -s res://tests/hole_audit.gd -- /tmp/audit 1 photoreal
+  --resolution 1920x1080 -s res://tests/hole_audit.gd -- /tmp/audit 2 photoreal
 ```
 
   Lavapipe is a real Vulkan rasteriser running our real shaders, so the
@@ -140,7 +140,7 @@ When a change touches looks on a renderer or tier the cloud can't run:
 
 1. The thread says which device and which view it needs.
 2. The owner opens the live build (or the desktop app), starts Kettle
-   Hollow hole 1, waits at the tee, and presses Pause > Look check.
+   Hollow hole 2, waits at the tee, and presses Pause > Look check.
 3. The sheet goes in the project chat; the thread compares it with its
    own render of the same views and look.
 
