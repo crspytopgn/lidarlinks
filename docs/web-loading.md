@@ -50,3 +50,24 @@ dozen frames, seconds in a browser, with the card waiting up to 15 s. The
 atlas is now kept in `user://cache/crowd_people_<stamp>.png` (per renderer,
 model and bake version; `BAKE_VERSION` bumps it), and the bake starts while
 the ground is being shaped instead of after.
+
+## Load times
+
+`LoadTimes` (game/scripts/ui/load_times.gd) prints how long each part of a
+load took, on the browser console on the web (timed from the page opening):
+
+    LidarLinks load: menu built at 4.5 s
+    LidarLinks load: main ready in 68.1 s: Starting 0.6 s, Reading the course 5.0 s, Shaping the ground 2.5 s, Hole: ground 3.9 s, ...
+
+A round's parts are its loading-card lines (SceneFade.status) plus the
+first hole's own steps ("Hole: ground", "Hole: gallery", ...). Open the
+game with `?loadtimes` on the address (https://crspytopgn.github.io/lidarlinks/?loadtimes)
+or `--load-times` and the summary also shows on screen as the round starts,
+so a slow load on a phone or tablet can be read off without a console.
+
+Measured 2026-12-05 in headless Chromium (software graphics, so the
+graphics and crowd parts read far too high; the rest is CPU): reading the
+course 5.0 s, shaping the ground 4.8 -> 2.5 s after the ground mesh build
+lost its per-vertex calls (byte-identical meshes). Still CPU-heavy and not
+yet cut: TeePads' Delaunay (0.7 s native, can't change without changing
+the pad triangles), the 0.25 m surface raster (0.6 s), gallery people.

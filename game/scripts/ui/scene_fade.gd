@@ -40,6 +40,7 @@ static func change_scene(tree: SceneTree, path: String, message := "") -> void:
 	var fade := SceneFade.new()
 	fade.name = "SceneFade"
 	tree.root.add_child(fade)
+	LoadTimes.begin(path.get_file().get_basename())
 	fade._run(path, message)
 
 
@@ -54,6 +55,7 @@ static func status(tree: SceneTree, text: String, fraction := -1.0) -> void:
 	var f := live(tree)
 	if f == null or f._status == null:
 		return
+	LoadTimes.phase(text)
 	f._status.text = text
 	# Shown or hidden by alpha, not visibility: the bar keeps its line
 	# either way, so the note above never jumps when it comes and goes.
@@ -67,6 +69,8 @@ static func status(tree: SceneTree, text: String, fraction := -1.0) -> void:
 static func release(tree: SceneTree) -> void:
 	var f := live(tree)
 	if f != null:
+		if not f._released:
+			LoadTimes.finish()
 		f._released = true
 
 
