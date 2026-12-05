@@ -341,6 +341,21 @@ const SPECTATOR_CAPS := [
 ]
 
 
+## Spectators' shirt colours (CLOTH_COLOURS index, relative share), counted
+## the same way off tour gallery photos: white, navy, the light blues and
+## greys and black make most of a crowd, with a few pinks, greens and reds
+## and very little orange, yellow or purple. Drawn evenly from the player
+## creator's fourteen, the gallery came out a toy box of bright primaries
+## (one-hole 2K25 pass).
+const SPECTATOR_TOPS := [
+	[1, 26], [0, 16], [12, 7], [4, 10], [2, 9], [3, 7], [5, 6],
+	[11, 5], [8, 4], [7, 4], [13, 4], [10, 1.5], [9, 1], [14, 1],
+]
+## Their trousers and shorts: khaki, stone, navy, grey, black, charcoal
+## (CLOTH_COLOURS index, relative share).
+const SPECTATOR_BOTTOMS := [[6, 22], [5, 18], [0, 18], [4, 10], [2, 10], [3, 10], [1, 4]]
+
+
 ## A spectator: random_person() with a gallery's caps rather than a
 ## player's (SPECTATOR_CAP_SHARE, SPECTATOR_CAPS, half of them dad caps),
 ## so a crowd isn't a row of the same white cap.
@@ -355,7 +370,32 @@ static func spectator(seed_value: int) -> PlayerLook:
 		odds.append(c[1])
 	l.cap_colour = CLOTH_COLOURS[SPECTATOR_CAPS[_pick(rng, odds)][0]][1]
 	l.cap_style = "dad" if rng.randf() < 0.5 else "tour"
+	# Last, so the draws above stay as they were for every seed.
+	l.top = gallery_top(rng)
+	l.bottom = gallery_bottom(rng, l.top)
 	return l
+
+
+## A gallery shirt colour, by SPECTATOR_TOPS.
+static func gallery_top(rng: RandomNumberGenerator) -> Color:
+	return CLOTH_COLOURS[SPECTATOR_TOPS[_pick(rng, _shares(SPECTATOR_TOPS))][0]][1]
+
+
+## A gallery trouser colour, by SPECTATOR_BOTTOMS, other than `top`.
+static func gallery_bottom(rng: RandomNumberGenerator, top: Color) -> Color:
+	var c: Color = top
+	for tries in 4:
+		c = CLOTH_COLOURS[SPECTATOR_BOTTOMS[_pick(rng, _shares(SPECTATOR_BOTTOMS))][0]][1]
+		if c != top:
+			break
+	return c
+
+
+static func _shares(table: Array) -> Array:
+	var out: Array = []
+	for row: Array in table:
+		out.append(row[1])
+	return out
 
 
 ## The sex of realistic person `id`, or -1 if there is none by that id.

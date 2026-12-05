@@ -121,8 +121,15 @@ bool sun_gap(vec3 w, vec3 right, vec3 up, float sway) {
 	return fine > 1.0 - open * 1.6;
 }
 
+// A lite card (ScannedTree.build): its cluster's rect in the atlas and how
+// many times the grown card repeats it each way (0 or 1: no repeat).
+varying vec4 card_rect;
+varying float card_tiles;
+
 void vertex() {
 	info = COLOR;
+	card_rect = CUSTOM0;
+	card_tiles = UV2.x;
 	crown_up = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 	tint = bake ? vec3(1.0) : crown_tint(MODEL_MATRIX[3].xyz);
 	float cam_d = distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
@@ -158,11 +165,24 @@ void fragment() {
 	// cell is about 4 px): see the leaves below.
 	float far = 0.0;
 	if (scanned) {
-		vec4 sc = texture(scan_color, UV);
-		float o = texture(scan_opacity, UV).r;
+		// A lite card, grown to cover for the cards left out, repeats its
+		// cluster so each leaf keeps its real size (sampled with the
+		// unwrapped gradients, so the repeats' seams pick no wrong mip).
+		vec2 suv = UV;
+		vec2 gx = dFdx(UV);
+		vec2 gy = dFdy(UV);
+		if (card_tiles > 1.5) {
+			vec2 span = card_rect.zw - card_rect.xy;
+			vec2 t = (UV - card_rect.xy) / span * card_tiles;
+			suv = card_rect.xy + fract(t) * span;
+			gx *= card_tiles;
+			gy *= card_tiles;
+		}
+		vec4 sc = textureGrad(scan_color, suv, gx, gy);
+		float o = textureGrad(scan_opacity, suv, gx, gy).r;
 		// Smaller mips thin the leaves under the alpha test: hold them up.
 		vec2 texels = vec2(textureSize(scan_opacity, 0));
-		float lod = log2(max(max(length(dFdx(UV) * texels), length(dFdy(UV) * texels)), 1.0));
+		float lod = log2(max(max(length(gx * texels), length(gy * texels)), 1.0));
 		alpha = o * (1.0 + lod * 0.3);
 		// Each scanned card is a cluster of leaves turned its own way: some
 		// face the sun, some the sky, some are deep in the crown. 0.85 to

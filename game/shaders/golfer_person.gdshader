@@ -60,7 +60,14 @@ vec3 dye(vec3 tex, vec3 target, float mean) {
 	// (1.8 made up for the normal maps lighting the creases from the wrong
 	// side, and with them right it smeared the scan's baked shade into dark
 	// grime on khaki trousers and white shoes.)
-	return target * 0.7 * clamp(pow(lum / max(mean, 0.01), 1.3), 0.15, 1.8);
+	// Light cloth (khaki, stone, white) shows every baked stain and shade
+	// of the scan as dirt: pressed tour trousers read clean, their folds
+	// coming from the normal map and the light. So the lighter the new
+	// colour, the more the scan's brightness is flattened towards even
+	// (one-hole 2K25 pass: the khaki trousers looked grimy up close).
+	float light = smoothstep(0.12, 0.55, dot(target, vec3(0.2126, 0.7152, 0.0722)));
+	float k = mix(1.3, 0.5, light);
+	return target * 0.7 * clamp(pow(lum / max(mean, 0.01), k), mix(0.15, 0.62, light), mix(1.8, 1.25, light));
 }
 
 // Skin, 1, where the regions map has none of the shirt, trousers or shoes.

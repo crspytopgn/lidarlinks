@@ -111,12 +111,22 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 	# The lite leaves: about LITE_CARDS of them, grown to hold the cover.
 	var step := maxi(1, roundi(float(nc) / LITE_CARDS)) if lite else 1
 	var grow := minf(sqrt(float(step)), 2.6)
+	# A grown card shows its cluster `tiles` times each way (the shader's
+	# lite tiling), so the leaves stay their real size: one cluster
+	# stretched 2.6 times drew mid-distance crowns as big flat brush
+	# strokes (one-hole 2K25 pass).
+	var tiles := float(maxi(1, roundi(grow))) if lite else 1.0
 	var kept := ceili(float(nc) / step)
 	var lv := PackedVector3Array()
 	var ln := PackedVector3Array()
 	var lu := PackedVector2Array()
 	var lc := PackedColorArray()
 	var li := PackedInt32Array()
+	var lr := PackedFloat32Array()  ## each corner's card rect in the atlas (lite)
+	var lt := PackedVector2Array()  ## x: the tiles each way (lite)
+	if lite:
+		lr.resize(kept * 16)
+		lt.resize(kept * 4)
 	lv.resize(kept * 4)
 	ln.resize(kept * 4)
 	lu.resize(kept * 4)
@@ -155,6 +165,12 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 		for q in 4:
 			ln[b + q] = n
 			lc[b + q] = col
+			if lite:
+				lr[(b + q) * 4] = x0
+				lr[(b + q) * 4 + 1] = y0
+				lr[(b + q) * 4 + 2] = x1
+				lr[(b + q) * 4 + 3] = y1
+				lt[b + q] = Vector2(tiles, 0.0)
 		var t := c * 6
 		li[t] = b
 		li[t + 1] = b + 1
@@ -167,7 +183,9 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 		bark = []
 		_read_bark(d, o, sx, bark)
 	var m := ArrayMesh.new()
-	for surf in [bark, [lv, ln, lu, lc, li]]:
+	var surfaces := [bark, [lv, ln, lu, lc, li]]
+	for si in surfaces.size():
+		var surf: Array = surfaces[si]
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = surf[0]
@@ -175,7 +193,12 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 		arrays[Mesh.ARRAY_TEX_UV] = surf[2]
 		arrays[Mesh.ARRAY_COLOR] = surf[3]
 		arrays[Mesh.ARRAY_INDEX] = surf[4]
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var flags := 0
+		if lite and si == 1:
+			arrays[Mesh.ARRAY_TEX_UV2] = lt
+			arrays[Mesh.ARRAY_CUSTOM0] = lr
+			flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	return m
 
 

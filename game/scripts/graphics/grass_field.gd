@@ -485,6 +485,7 @@ static func mown_material() -> ShaderMaterial:
 		# Lit flat like the turf under them: tilted Forward+ normals and
 		# lifted tips read as pale straws scattered on the tee.
 		_mown_mat.set_shader_parameter("blade_relief", 0.0)
+		_mown_mat.set_shader_parameter("far_match", 0.0)
 		_mown_mat.set_shader_parameter("tip_light", 1.08 if GraphicsSettings.is_forward_plus() else 1.25)
 	return _mown_mat
 

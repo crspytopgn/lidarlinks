@@ -103,6 +103,11 @@ SURFACES = {
     "timber@tropical": ("ambientcg", "Planks037A", 2.2),
     "bench": ("ambientcg", "Wood060", 0.5),
 }
+# Linear brightness scale for scans shot brighter than the real thing:
+# Concrete034 averages 0.49 (linear), clean new concrete; aged cart-path
+# concrete in photos is about 0.3, and at 0.49 a path read as a white slab
+# in the sun (one-hole 2K25 pass).
+SURFACE_ALBEDO_SCALE = {"Concrete034": 0.62}
 
 # Texture sizes in the pack (px): the desktop download stays small.
 ALBEDO_PX = 1024
@@ -208,6 +213,8 @@ def bake(godot, cache):
     for slot, (src, asset, size) in SURFACES.items():
         slots[slot] = {"title": asset, "size_m": size, "albedo": asset + "_albedo.webp", "normal": asset + "_normal.webp",
                        "roughness": asset + "_roughness.webp"}
+        if asset in SURFACE_ALBEDO_SCALE:
+            slots[slot]["albedo_scale"] = SURFACE_ALBEDO_SCALE[asset]
     write_json(os.path.join(BAKED, "surfaces", "surfaces.json"), {"source": source, "slots": slots})
 
 

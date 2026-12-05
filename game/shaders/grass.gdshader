@@ -35,6 +35,9 @@ uniform float blade_relief = 0.0;
 // (GrassField.mown_material) lifts its tips so the sunlit tops of a fresh
 // cut read over the darker turf texture below them.
 uniform float tip_light = 1.0;
+// 1: past half the fade start the blades take the ground's tone and light
+// (see far_flat); 0 for the mown fur, which is only a few metres deep.
+uniform float far_match = 1.0;
 
 #include "res://shaders/ground_shade.gdshaderinc"
 #include "res://shaders/turf_tone.gdshaderinc"
@@ -44,6 +47,7 @@ varying vec2 blade;
 varying float height;
 varying vec2 root_xz;
 varying float blend;
+varying float far_flat;
 
 void vertex() {
 	// VERTEX and NORMAL are in world space here (world_vertex_coords).
@@ -58,6 +62,10 @@ void vertex() {
 	// From a few metres out, blades take the turf's own tone, so the rough
 	// reads as one soft band rather than dark speckle on the ground.
 	blend = smoothstep(4.0, fade_start, dist) * blend_amount;
+	// From half the fade start out, the blades go all the way to the
+	// ground's tone and lighting, whatever blend_amount keeps close by.
+	far_flat = smoothstep(fade_start * 0.5, fade_start, dist) * far_match;
+	blend = max(blend, far_flat);
 	float phase = INSTANCE_CUSTOM.a * 6.2831;
 	float gust = 0.6 + 0.4 * sin(TIME * 1.7 + phase + dot(root.xz, vec2(0.21, 0.17)));
 	vec2 bend = wind_vector * 0.012 * gust + vec2(sin(TIME * 2.3 + phase), cos(TIME * 1.9 + phase)) * 0.015;
@@ -83,7 +91,11 @@ void fragment() {
 	// little sun (blade_relief) instead.
 	near *= mix(vec3(1.0), vec3(1.1, 1.1, 1.0), tip * blade_relief);
 	near *= mix(1.0, tip_light, smoothstep(0.3, 1.0, height));
-	vec3 far = base_color * mix(0.88, 1.0, blade.x) * mix(0.8, 1.0, root);
+	// Far off, a tuft is only a few pixels: drawn darker than the ground
+	// under it (its root shade, its own blade tones) it reads as a dark
+	// block, and rough 20 to 50 m out became rows of dark squares (one-hole
+	// 2K25 pass). There it takes the ground's own colour, flat.
+	vec3 far = base_color * mix(mix(0.88, 1.0, blade.x) * mix(0.8, 1.0, root), 1.0, far_flat);
 	// Toned like the turf under it (turf_tone), or the blades stand out.
 	vec3 turf = tone_turf(mix(near, far, blend));
 	turf = mix(vec3(dot(turf, vec3(0.2126, 0.7152, 0.0722))), turf, saturation);
@@ -95,7 +107,8 @@ void fragment() {
 	// Both faces lit like the ground: without this the back faces flip
 	// their normal and go dark (Compatibility shows it most).
 	float turn = blade.x * 6.2831;
-	vec3 n = normalize(vec3(cos(turn) * blade_relief, 1.0, sin(turn) * blade_relief));
+	float relief = blade_relief * (1.0 - far_flat);
+	vec3 n = normalize(vec3(cos(turn) * relief, 1.0, sin(turn) * relief));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.1;
