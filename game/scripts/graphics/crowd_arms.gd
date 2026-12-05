@@ -33,6 +33,21 @@ func _init(p_pose: Pose = Pose.HANGING) -> void:
 	pose = p_pose
 
 
+## Runs before the modifiers that read the finished arm: GolferTwist (its
+## forearm twist bones copy the forearm's turn and carry most of the
+## forearm's skin) and the cloth after it. Added last, the arms were folded
+## after those had copied the clip's hanging forearm, so the skin near the
+## elbow still hung down while the wrist end folded across the chest, and
+## the forearm was drawn as a thin stretched stick.
+func _enter_tree() -> void:
+	var sk := get_parent()
+	if sk == null:
+		return
+	var twist := sk.get_node_or_null(^"GolferTwist")
+	if twist and twist.get_index() < get_index():
+		sk.move_child.call_deferred(self, twist.get_index())
+
+
 ## Eases the arms in (`on`) or out over FADE seconds.
 func set_on(on: bool) -> void:
 	if _fade:
