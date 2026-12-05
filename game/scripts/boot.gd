@@ -63,6 +63,10 @@ func _show_title() -> void:
 		JavaScriptBridge.eval("document.title = '%s'" % GAME_NAME, true)
 
 
+## The first menu of a run notes its time (LoadTimes) once.
+static var _menu_noted := false
+
+
 func _ready() -> void:
 	_show_title()
 	_graphics = GraphicsSettings.load_saved()
@@ -91,6 +95,10 @@ func _ready() -> void:
 		_show_ready(CourseFiles.in_folder(GameFolder.configured_path()), [["Change game folder...", _choose_folder]])
 	else:
 		_show_desktop_choice()
+	if not _menu_noted:
+		_menu_noted = true
+		LoadTimes.note("menu built")
+		get_tree().process_frame.connect(func() -> void: LoadTimes.note("menu on screen"), CONNECT_ONE_SHOT)
 	# The launcher's Course builder button starts the game with --designer.
 	if OS.get_cmdline_user_args().has("--designer") and not _opened_from_launcher:
 		_opened_from_launcher = true

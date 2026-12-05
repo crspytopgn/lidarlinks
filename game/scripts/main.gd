@@ -604,6 +604,8 @@ func _reveal_when_drawn() -> void:
 		SceneFade.status(tree, "Bringing out the gallery...")
 		await tree.process_frame
 	SceneFade.release(tree)
+	if LoadTimes.on_screen() and not LoadTimes.summary.is_empty():
+		hud.show_message(LoadTimes.summary, 20.0)
 	if hole != null and camera.flying():
 		camera.start_flyover(hole)
 
@@ -945,6 +947,7 @@ func start_hole(index: int) -> void:
 	add_child(hole_root)
 	# Snow lies on the trees' crowns on a snow course (tree_leaves, tree_impostor).
 	RenderingServer.global_shader_parameter_set("tree_snow", 1.0 if Biome.of(hole.terrain) == Biome.SNOW else 0.0)
+	LoadTimes.phase("Hole: ground")
 	if keep_terrain:
 		hole_root.add_child(_terrain_visual)
 		(hole.terrain as DesignedTerrain).refresh_distant_trees(_terrain_visual)
@@ -960,6 +963,7 @@ func start_hole(index: int) -> void:
 	# No sun (or straight overhead): the conservative default, so nothing
 	# is culled on a sun that isn't there to cast with.
 	var sun_tan := DesignedTerrain.sun_tan(sun_travel) if scenery.sun != null else 0.35
+	LoadTimes.phase("Hole: trees and objects")
 	if course.objects != null:
 		hole_root.add_child(course.objects.build_visual(hole, sun_tan, graphics.shadow_distance() if graphics != null else 600.0))
 	var hole_path := PackedVector2Array([Vector2(hole.tee.x, hole.tee.z)])
@@ -1024,6 +1028,7 @@ func start_hole(index: int) -> void:
 		var buildings := CourseBuildings.build(hole)
 		if buildings != null:
 			hole_root.add_child(buildings)
+	LoadTimes.phase("Hole: gallery")
 	if broadcast and dressed and course.tournament:
 		# Tournament dressing: gallery ropes, and a crowd at the tee and green.
 		var crowd := Gallery.CROWD_BY_QUALITY[graphics.quality] if graphics != null else 0
@@ -1045,12 +1050,15 @@ func start_hole(index: int) -> void:
 	hole_root.add_child(marks)
 	if on_range:
 		RangeDressing.add_divots(marks, hole.terrain, hole.tee, clubs[clubs.size() / 2])
+	LoadTimes.phase("Hole: ground shade")
 	if scenery.sun != null:
 		# The sun moves on through the round with that time of day.
 		scenery.set_round_progress(float(index) / maxf(holes.size() - 1, 1))
 		GroundShade.bake(hole, course.objects, -scenery.sun.global_transform.basis.z,
 				GroundShade.max_pixels_for(graphics.quality if graphics != null else GraphicsSettings.Quality.HIGH))
+	LoadTimes.phase("Hole: golfers")
 	_make_golfers()
+	LoadTimes.phase("Hole: the rest")
 	camera.terrain = hole.terrain
 	if grass.terrain != hole.terrain:
 		grass.setup(hole.terrain, graphics.grass)

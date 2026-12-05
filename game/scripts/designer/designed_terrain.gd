@@ -1634,9 +1634,13 @@ func _spans(poly: PackedVector2Array, px: Rect2i) -> Array[Vector3i]:
 ## Recomputes the shaped heights inside `cells` from the sculpted ones.
 func _derive(cells: Rect2i) -> void:
 	var cols := course.cols
-	for j in range(cells.position.y, cells.end.y):
-		for i in range(cells.position.x, cells.end.x):
-			_h[j * cols + i] = course.heights[j * cols + i]
+	var whole := cells == Rect2i(0, 0, cols, course.rows)
+	if whole:
+		_h = course.heights.duplicate()
+	else:
+		for j in range(cells.position.y, cells.end.y):
+			for i in range(cells.position.x, cells.end.x):
+				_h[j * cols + i] = course.heights[j * cols + i]
 	for s in course.shapes:
 		if s.is_valid() and s.surface == Surface.Type.SAND and s.cover != "beach":
 			# The bank starts a little outside the outline: begun at it, the
@@ -1668,9 +1672,12 @@ func _derive(cells: Rect2i) -> void:
 				return minf(h, level + 0.05 - depth * smoothstep(0.0, half, -d)))
 	# Tee pads last, on the ground as the hazards left it; the grid gets the
 	# pads' shape at its own points, and TeePads the fine inserts.
-	for j in range(cells.position.y, cells.end.y):
-		for i in range(cells.position.x, cells.end.x):
-			_g[j * cols + i] = _h[j * cols + i]
+	if whole:
+		_g = _h.duplicate()
+	else:
+		for j in range(cells.position.y, cells.end.y):
+			for i in range(cells.position.x, cells.end.x):
+				_g[j * cols + i] = _h[j * cols + i]
 	for s in course.shapes:
 		if s.is_valid() and s.surface == Surface.Type.TEE:
 			var level := TeePads.level_of(course, s)
@@ -1926,41 +1933,53 @@ func _build_chunk(c: Vector2i) -> ArrayMesh:
 	var palette := PackedFloat32Array()
 	palette.resize(nx * nz * 4)
 	var cell := DesignedCourse.CELL
+	var rows := course.rows
+	var origin := course.area.position
+	var tinted := not _tint.is_empty()
+	# Written out (no calls per vertex): this loop runs for every vertex of
+	# the course as a round loads, which in a browser was seconds.
+	var vi := 0
 	for j in nz:
 		var gj := j0 + j
+		var row := gj * cols
+		var row_d := maxi(gj - 1, 0) * cols
+		var row_u := mini(gj + 1, rows - 1) * cols
 		for i in nx:
 			var gi := i0 + i
-			var k := gj * cols + gi
-			var p := course.sample_pos(gi, gj)
-			verts[j * nx + i] = Vector3(p.x, _h[k], p.y)
-			var hl := _h[gj * cols + maxi(gi - 1, 0)]
-			var hr := _h[gj * cols + mini(gi + 1, cols - 1)]
-			var hd := _h[maxi(gj - 1, 0) * cols + gi]
-			var hu := _h[mini(gj + 1, course.rows - 1) * cols + gi]
-			normals[j * nx + i] = Vector3(hl - hr, 2.0 * cell, hd - hu).normalized()
-			colors[j * nx + i] = mesh_color(k)
-			weights[j * nx + i] = _vw[k]
-			for ch in 3:
-				palette[(j * nx + i) * 4 + ch] = _vp[k * 3 + ch]
+			var k := row + gi
+			var xz := origin + Vector2(gi, gj) * cell
+			verts[vi] = Vector3(xz.x, _h[k], xz.y)
+			normals[vi] = Vector3(_h[row + maxi(gi - 1, 0)] - _h[row + mini(gi + 1, cols - 1)], 2.0 * cell,
+					_h[row_d + gi] - _h[row_u + gi]).normalized()
+			var r := _vp[k * 3]
+			var g := _vp[k * 3 + 1]
+			var b := _vp[k * 3 + 2]
+			colors[vi] = mesh_color(k) if tinted else Color(r, g, b, 0.0)
+			weights[vi] = _vw[k]
+			palette[vi * 4] = r
+			palette[vi * 4 + 1] = g
+			palette[vi * 4 + 2] = b
+			vi += 1
 	var indices := PackedInt32Array()
 	indices.resize((nx - 1) * (nz - 1) * 6)
 	var n := 0
 	var has_pad := false
+	var pad_cells := _pads.cell_pad
+	var pad_cols := cols - 1
 	for j in nz - 1:
+		var pad_row := (j0 + j) * pad_cols + i0
 		for i in nx - 1:
-			if _pads.pad_at_cell(cols, i0 + i, j0 + j) != null:
+			if not pad_cells.is_empty() and pad_cells[pad_row + i] > 0:
 				has_pad = true
 				continue  # drawn by its tee pad's insert below
 			var a := j * nx + i
-			var b := a + 1
 			var cc := a + nx
-			var d := cc + 1
 			# Clockwise seen from above, which Godot treats as front-facing.
 			indices[n] = a
-			indices[n + 1] = b
+			indices[n + 1] = a + 1
 			indices[n + 2] = cc
-			indices[n + 3] = b
-			indices[n + 4] = d
+			indices[n + 3] = a + 1
+			indices[n + 4] = cc + 1
 			indices[n + 5] = cc
 			n += 6
 	indices.resize(n)
@@ -2574,9 +2593,47 @@ func _make_owners() -> void:
 func _stripe_uvs(i0: int, j0: int, nx: int, nz: int) -> PackedVector2Array:
 	var uvs := PackedVector2Array()
 	uvs.resize(nx * nz)
+	if not is_nan(_sea):
+		# By the sea the surface also depends on the height (surface_at).
+		for j in nz:
+			for i in nx:
+				uvs[j * nx + i] = _stripe_uv(course.sample_pos(i0 + i, j0 + j))
+		return uvs
+	# _stripe_uv written out for the grid (no calls per vertex: this runs
+	# for every vertex of the course as a round loads).
+	var a := course.area
+	var rows := _owner.size() / _owner_cols
+	var vi := 0
 	for j in nz:
 		for i in nx:
-			uvs[j * nx + i] = _stripe_uv(course.sample_pos(i0 + i, j0 + j))
+			var p := a.position + Vector2(i0 + i, j0 + j) * DesignedCourse.CELL
+			var oi := clampi(roundi((p.x - a.position.x) / OWNER_CELL), 0, _owner_cols - 1)
+			var oj := clampi(roundi((p.y - a.position.y) / OWNER_CELL), 0, rows - 1)
+			var who := _owner[oj * _owner_cols + oi]
+			var s := Surface.Type.OUT_OF_BOUNDS
+			if a.has_point(p):
+				var raw := _surf[mini(int((p.y - a.position.y) / RES), _sh - 1) * _sw + mini(int((p.x - a.position.x) / RES), _sw - 1)]
+				s = Surface.Type.ROUGH if raw == FIRST_CUT_CODE else (Surface.Type.FRINGE if raw == COLLAR_CODE else raw)
+			if s == Surface.Type.GREEN or s == Surface.Type.FRINGE or s == Surface.Type.FAIRWAY:
+				var best := INF
+				var near := -1
+				for h in _pins.size():
+					var d := p.distance_squared_to(_pins[h])
+					if d < best:
+						best = d
+						near = h
+				if near >= 0 and (s != Surface.Type.FAIRWAY or best < APPROACH_REACH * APPROACH_REACH):
+					who = near
+			elif s == Surface.Type.TEE:
+				var best := INF
+				for h in _hole_tees.size():
+					for t in _hole_tees[h]:
+						var d := p.distance_squared_to(t)
+						if d < best:
+							best = d
+							who = h
+			uvs[vi] = Vector2(_across[who].dot(p), -1.0)
+			vi += 1
 	return uvs
 
 

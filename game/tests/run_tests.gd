@@ -88,6 +88,7 @@ func _initialize() -> void:
 	_run("sound_over_distance", _test_sound_over_distance)
 	_run("course_life", _test_course_life)
 	_run("gallery", _test_gallery)
+	_run("load times", _test_load_times)
 	_run("crowd people kept", _test_crowd_people_kept)
 	_run("performance helpers", _test_perf_helpers)
 	_run("trees", _test_trees)
@@ -3008,6 +3009,22 @@ func _test_crowd_people_kept() -> void:
 	_check(CrowdImpostors.load_kept("user://test_crowd_cache/none.png") == null, "no kept atlas, no image")
 	DirAccess.remove_absolute(fwd)
 	CrowdImpostors.cache_dir = before
+
+
+func _test_load_times() -> void:
+	# A timed load: one part per loading-card line, repeats added up, and a
+	# summary once it is done; nothing is timed outside a load.
+	LoadTimes.phase("Not timed")
+	_check(LoadTimes.finish().is_empty(), "no load, no summary")
+	LoadTimes.begin("main")
+	LoadTimes.phase("Reading the course...")
+	LoadTimes.phase("Shaping the ground...")
+	LoadTimes.phase("Reading the course...")
+	var s := LoadTimes.finish()
+	_check(s.begins_with("main ready in "), "the summary names the load: %s" % s)
+	_check(LoadTimes.summary == s, "the summary is kept")
+	_check(LoadTimes.finish().is_empty(), "a load finishes once")
+	_check(LoadTimes._parts.size() == 3 and LoadTimes._parts[1][0] == "Reading the course", "repeated parts add up, without the dots")
 
 
 func _test_gallery() -> void:
