@@ -5552,6 +5552,8 @@ func _test_click_aim() -> void:
 	var reaches: Array[float] = [230.0, 200.0, 150.0, 100.0, -1.0]
 	_check(ClickAim.club_for(reaches, 140.0) == 2 and ClickAim.club_for(reaches, 300.0) == 0
 			and ClickAim.club_for(reaches, 10.0) == 3, "the shortest club that gets there, never the putter")
+	_check(absf(RoundCamera.glide_step(1.0 / 30.0) - (1.0 - pow(1.0 - RoundCamera.glide_step(1.0 / 60.0), 2.0))) < 1e-5 and RoundCamera.glide_step(0.0) == 0.0,
+		"the aim view's glide is the same at 30 and 60 frames a second")
 	_check(RotateHint.upright(Vector2(860, 1864)) and not RotateHint.upright(Vector2(1864, 860)) and not RotateHint.upright(Vector2(1024, 1100)),
 		"a phone held upright asks to be turned; landscape and square windows don't")
 	_check(GolfRound.touch_aim_is_tap(3.0, 120) and not GolfRound.touch_aim_is_tap(60.0, 120) and not GolfRound.touch_aim_is_tap(3.0, 900),

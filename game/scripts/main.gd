@@ -49,7 +49,7 @@ const HINT_DROP_CANCEL := "    Backspace: cancel"
 const LATERAL_WATER := true
 const HINT_SWING := "Click or Space    1: start    2: set power    3: on the white line for a straight shot"
 const HINT_MOUSE_SWING := "Keep holding: pull the mouse back, then push it forward briskly and straight"
-const HINT_AIM_TOUCH := "Swing button: tap for the meter, or drag down from it then flick up    Tap the course: aim there    Buttons: menu, club, aim"
+const HINT_AIM_TOUCH := "Swing button: tap for the meter, or drag down from it then flick up    Tap the course: turn the aim there    Buttons: menu, club, aim"
 const HINT_TOUCH_SWING := "Keep your finger down: drag it back, then flick it up briskly and straight"
 const HINT_AIM_PAD := "    Pad: right stick swing, A meter, D-pad club, LB fine aim, Y view target"
 const HINT_STICK_SWING := "Right stick: pull it back, then push it forward briskly and straight    B: call it off"
@@ -1897,22 +1897,23 @@ func _aim_drag_motion(mm: InputEventMouseMotion) -> bool:
 
 ## Aims at the course spot under screen point `at`; a click on the sky does
 ## nothing.
-func _aim_at_screen(at: Vector2) -> void:
+func _aim_at_screen(at: Vector2, pick_club := true) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var hit: Variant = ClickAim.ray_ground(hole.terrain, cam.project_ray_origin(at), cam.project_ray_normal(at))
 	if hit != null:
-		aim_at(hit as Vector3)
+		aim_at(hit as Vector3, pick_club)
 
 
 ## Aims at `spot`, and away from the green takes the club whose full swing
-## reaches it.
-func aim_at(spot: Vector3) -> void:
+## reaches it, unless `pick_club` is false (a finger: it only turns the
+## aim, as Michael wants a tap to choose the direction, never the club).
+func aim_at(spot: Vector3, pick_club := true) -> void:
 	if _flat_distance(ball_at, spot) < 0.5:
 		return
 	aim_deg = rad_to_deg(atan2(spot.x - ball_at.x, spot.z - ball_at.z))
-	if not clubs[club_index].is_putter and not _chip:
+	if pick_club and not clubs[club_index].is_putter and not _chip:
 		var reaches: Array[float] = []
 		for c in clubs:
 			reaches.append(-1.0 if c.is_putter else c.total_m * shot_model.reach_scale(c) * shot_model.lie_power(lie, c))
@@ -1922,10 +1923,13 @@ func aim_at(spot: Vector3) -> void:
 			sounds.play(&"club")
 			_tell_monitor()
 			_place_golfer()
-	hud.show_message("%s to the target" % Units.long(_flat_distance(ball_at, spot)), 1.5)
+	if pick_club:
+		hud.show_message("%s to the target" % Units.long(_flat_distance(ball_at, spot)), 1.5)
 	_update_aim_marker()
 	_update_hud()
+	camera.glide_aim = not pick_club  # a finger's turn glides round
 	_aim_camera(false)
+	camera.glide_aim = false
 	_update_green_grid()
 	_update_green_aids()
 
@@ -2118,9 +2122,9 @@ func _touch_aim(at: Vector2) -> void:
 		var on_map: Variant = hud.tour.map_spot(hud.tour.get_global_transform_with_canvas().affine_inverse() * at)
 		if on_map != null:
 			var xz := on_map as Vector2
-			aim_at(Vector3(xz.x, hole.terrain.height_at(xz.x, xz.y), xz.y))
+			aim_at(Vector3(xz.x, hole.terrain.height_at(xz.x, xz.y), xz.y), false)
 			return
-	_aim_at_screen(at)
+	_aim_at_screen(at, false)
 
 
 ## A finger on a touch screen. The swing starts only from the Swing button
@@ -2954,7 +2958,9 @@ func _turn_aim(deg: float) -> void:
 	_place_golfer()
 	_update_aim_marker()
 	_update_hud()
+	camera.glide_aim = true
 	_aim_camera(false)
+	camera.glide_aim = false
 
 
 ## The things the terrain can hide from the camera this hole: tree

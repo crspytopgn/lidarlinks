@@ -674,6 +674,17 @@ static func shadow_atlas_size_for(q: int, forward_plus: bool) -> int:
 	return mini(size, 8192 if forward_plus else 4096)
 
 
+## Whether the sun's shadow map keeps 16-bit depth: everywhere but the
+## browser. Desktop drivers quietly hold a 16-bit depth map at 24 or 32
+## bits; Apple's GPUs (Safari on iPhone, iPad and Mac, through Metal) keep
+## exactly 16, and over the browser's shadow depth that broke the golfer's
+## skin into lit and shadowed blotches (yellow-green where only the grass
+## bounce lit it) and laid dark bands across the ground (Michael's
+## iPhone, 2026-12-05). WebGL 2 has 24-bit depth textures in its core.
+static func shadow_16_bits() -> bool:
+	return not OS.has_feature("web")
+
+
 ## How many directional-light shadow splits the sun draws: four at High
 ## and Ultra (as before), two at Low and Medium. Each split re-draws every
 ## caster, so two splits roughly halves the shadow pass's draw calls on
@@ -773,7 +784,7 @@ func apply_display(viewport: Viewport) -> void:
 		viewport.fsr_sharpness = FSR2_SHARPNESS if upscaler == Upscaler.FSR2 else 0.3
 	viewport.scaling_3d_scale = scale
 	viewport.mesh_lod_threshold = MESH_LOD_PIXELS[quality]
-	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas_size(), true)
+	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas_size(), shadow_16_bits())
 	RenderingServer.directional_soft_shadow_filter_set_quality(soft_shadow_quality())
 
 
