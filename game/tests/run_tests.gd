@@ -2579,6 +2579,10 @@ func _test_graphics_settings() -> void:
 	_check(tier_of.call({"renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)", "cores": 2}) == WebDevice.Tier.LEAN, "web tier: two cores are lean")
 	_check(tier_of.call({"renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)", "cores": 12, "memory": 4}) == WebDevice.Tier.STANDARD, "web tier: 4 GB is standard")
 	_check(tier_of.call({"renderer": "Apple GPU", "cores": 6}, true, true) == WebDevice.Tier.HIGH, "web tier: an iPad is high")
+	_check(tier_of.call({"renderer": "Apple GPU", "cores": 6, "w": 820, "h": 1180}, true, true) == WebDevice.Tier.HIGH, "web tier: an iPad that gives its screen is high")
+	_check(tier_of.call({"renderer": "Apple GPU", "cores": 6, "w": 430, "h": 932}, true, true) == WebDevice.Tier.STANDARD, "web tier: an iPhone is standard, never high")
+	_check(tier_of.call({"renderer": "Adreno (TM) 740", "cores": 8, "w": 412, "h": 915}, true) == WebDevice.Tier.STANDARD, "web tier: a good Android phone is standard")
+	_check(tier_of.call({"renderer": "Mali-G52 MC2", "cores": 8, "w": 412, "h": 915}, true) == WebDevice.Tier.LEAN, "web tier: an old phone chip stays lean")
 	_check(tier_of.call({"renderer": "Mali-G52 MC2", "cores": 8}, true) == WebDevice.Tier.LEAN, "web tier: an old phone chip is lean")
 	_check(tier_of.call({"renderer": "Adreno (TM) 740", "cores": 8}, true) == WebDevice.Tier.HIGH, "web tier: a good phone chip is high")
 	_check(tier_of.call({"renderer": "WebKit WebGL", "cores": 4}) == WebDevice.Tier.STANDARD, "web tier: a hidden chip on four cores is standard")
@@ -2591,6 +2595,8 @@ func _test_graphics_settings() -> void:
 	_check(GraphicsSettings.web_render_scale(1.0, 5120.0 * 2880.0, GraphicsSettings.Quality.LOW, 2.0) == 0.5, "web pixel budget: floor on a 2x screen")
 	_check(GraphicsSettings.web_render_scale(0.75, 1920.0 * 1080.0, GraphicsSettings.Quality.LOW, 1.0) == 0.7, "web pixel budget: floor on a 1x screen")
 	_check(GraphicsSettings.web_render_scale(0.6, 1920.0 * 1080.0, GraphicsSettings.Quality.LOW, 1.0) == 0.6, "web pixel budget: a lower chosen scale stays")
+	var phone_scale := GraphicsSettings.web_render_scale(1.0, 860.0 * 1864.0, GraphicsSettings.Quality.MEDIUM, 2.0, true)
+	_check(absf(860.0 * 1864.0 * phone_scale * phone_scale - GraphicsSettings.WEB_PHONE_PIXEL_BUDGET) < 2000.0, "web pixel budget: a phone draws its own budget (%.2f)" % phone_scale)
 	# FrameWatch: slow when the median frame is under 50 fps (30 for the
 	# lean step); it steps a
 	# look the game picked down to Performance, then its lean form, and
@@ -5563,6 +5569,12 @@ func _test_click_aim() -> void:
 	var reaches: Array[float] = [230.0, 200.0, 150.0, 100.0, -1.0]
 	_check(ClickAim.club_for(reaches, 140.0) == 2 and ClickAim.club_for(reaches, 300.0) == 0
 			and ClickAim.club_for(reaches, 10.0) == 3, "the shortest club that gets there, never the putter")
+	_check(absf(RoundCamera.glide_step(1.0 / 30.0) - (1.0 - pow(1.0 - RoundCamera.glide_step(1.0 / 60.0), 2.0))) < 1e-5 and RoundCamera.glide_step(0.0) == 0.0,
+		"the aim view's glide is the same at 30 and 60 frames a second")
+	_check(RotateHint.upright(Vector2(860, 1864)) and not RotateHint.upright(Vector2(1864, 860)) and not RotateHint.upright(Vector2(1024, 1100)),
+		"a phone held upright asks to be turned; landscape and square windows don't")
+	_check(GolfRound.touch_aim_is_tap(3.0, 120) and not GolfRound.touch_aim_is_tap(60.0, 120) and not GolfRound.touch_aim_is_tap(3.0, 900),
+		"a finger aims only with a quick tap that stays put, not a held press or a swipe")
 	_check(ClickAim.drag_turn_deg(100.0, false, false) < 0.0 and absf(ClickAim.drag_turn_deg(100.0, false, false) + 4.0) < 0.001,
 			"dragging right 100 px turns the aim 4 degrees right")
 	_check(absf(ClickAim.drag_turn_deg(-100.0, true, false) - 1.5) < 0.001
