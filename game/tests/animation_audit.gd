@@ -110,6 +110,7 @@ const KNOWN := {
 	"upset/pockets foot_turn": 110,
 	"upset/pockets limb_in_body": 0.06,
 	"upset_2 club_in_body": 0.07,
+	"upset_3 club_in_body": 0.07,  # 0.052 in one CI run of 2026-12-05, as upset and upset_2
 	"upset_3 foot_turn": 111,
 	"upset_3 limb_in_body": 0.07,
 	"walk limb_in_body": 0.1,

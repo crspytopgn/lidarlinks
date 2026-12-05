@@ -183,6 +183,24 @@ static func footprint_stamps(footprints: PackedFloat32Array, sun_travel: Vector3
 ## new texture is actually showing, so a bake cut short by a newer one
 ## is retried rather than skipped as done.
 static func bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, max_pixels := MAX_PIXELS) -> void:
+	_in_flight += 1
+	await _bake(hole, objects, sun_travel, max_pixels)
+	_in_flight -= 1
+
+
+## Bakes running (each a few frames of height sampling and an off-screen
+## viewport or two).
+static var _in_flight := 0
+
+
+## Whether a bake is still on its way: its off-screen viewports hold video
+## memory until it lands (the render check waits it out, as its numbers
+## read 980 to 1046 MB by how far the bake had got).
+static func baking() -> bool:
+	return _in_flight > 0
+
+
+static func _bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, max_pixels: int) -> void:
 	_generation += 1
 	var generation := _generation
 	if DisplayServer.get_name() == "headless":

@@ -88,17 +88,24 @@ func _process(_delta: float) -> bool:
 		_game.scenery.set_backdrop(_test_horizon())
 	elif _frames == 3:
 		print("post process: visible %s, covers %s" % [_game.post.visible, _game.post.covered_size()])
+	elif _frames == FLYOVER_FRAME and (GroundShade.baking() or _settle < 5):
+		# The ground shade's bake viewports, likewise (see below), and a
+		# few frames for them to go: read the frame the bake landed, they
+		# still counted (1032 MB locally against 983 MB once freed).
+		_settle = 0 if GroundShade.baking() else _settle + 1
+		_frames -= 1
 	elif _frames == FLYOVER_FRAME:
+		_settle = 0
 		# The Broadcast presentation opens the hole with a flyover.
 		_save_jpg(root.get_texture().get_image(), "-flyover")
 		if not _check_budget("flyover"):
 			return true
 		_game.camera.end_flyover()
-	elif _frames == SHOT_FRAME and (CrowdImpostors.baking() or _settle < 5):
+	elif _frames == SHOT_FRAME and (CrowdImpostors.baking() or GroundShade.baking() or _settle < 5):
 		# The crowd's one-off bake (an off-screen viewport of sixteen 3D
 		# people, two shots a view in Forward+) is not the round's running
 		# cost: wait it out, and a few frames for its viewport to go.
-		_settle = 0 if CrowdImpostors.baking() else _settle + 1
+		_settle = 0 if CrowdImpostors.baking() or GroundShade.baking() else _settle + 1
 		_frames -= 1
 	elif _frames == SHOT_FRAME and _clean == 1:
 		# The same tee view with no HUD, for designing the UI over it.
