@@ -45,6 +45,11 @@ const LIMITS := {
 	"club_in_ground": 0.04,
 	"club_back_up_arm": 120.0,  ## a hanging club's shaft from the forearm
 	"hand_off_grip": 0.07,  ## metres, the trail hand from the shaft
+	## A twist bone pointing away from its forearm or thigh: something moved
+	## the limb after GolferTwist copied it (CrowdArms once ran last, so the
+	## forearm's skin near the elbow kept the clip's hanging arm while the
+	## wrist folded across the chest: a thin stretched stick).
+	"twist_lag": 3.0,
 }
 ## What the clips still do past LIMITS on 2026-12-04, every body and lie
 ## measured (clip, check: the most allowed, 5% over today's worst): the
@@ -443,6 +448,13 @@ func _check_joints() -> void:
 		_note("wrist_bend", wrist.y, " " + s)
 		_hinge("upperarm_" + s, "lowerarm_" + s, "hand_" + s, "elbow")
 		_hinge("thigh_" + s, "calf_" + s, "foot_" + s, "knee")
+	for chain: Array in GolferTwist.CHAINS:
+		var seg: String = chain[0]
+		var axis := _sk.get_bone_rest(_bone[chain[1]]).origin.normalized()
+		var along := _basis(seg) * axis
+		for tw: String in GolferTwist.twist_names(seg):
+			if _bone.has(tw):
+				_note("twist_lag", rad_to_deg(along.angle_to(_basis(tw) * axis)), " " + tw)
 
 
 ## The rest direction from `a` to `b`, in `frame`'s own (rest) axes: the
