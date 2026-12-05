@@ -106,8 +106,31 @@ static func is_software() -> bool:
 ## chips (LEAN_GPUS) and on machines with two cores or 2 GB or less;
 ## STANDARD on the middle chips (STANDARD_GPUS), phones not known to be
 ## good, 4 GB machines and chips the browser won't name on four cores or
-## fewer; HIGH on Apple's chips, good phone chips and other desktop graphics.
+## fewer; HIGH on Apple's chips, good tablet chips and other desktop
+## graphics. A phone (is_phone) is never above STANDARD, however good its
+## chip: it shares a small battery and a hand-sized heat budget with a
+## 3x screen, and the top tier ran badly on an iPhone (Michael, 2026-12-05).
 static func tier(mobile: bool, ios: bool) -> int:
+	var t := _chip_tier(mobile, ios)
+	if (mobile or ios) and is_phone():
+		return mini(t, Tier.STANDARD)
+	return t
+
+
+## A phone, not a tablet: a touch device whose screen's short side is
+## under PHONE_CSS_PX CSS pixels (phones are about 360 to 440, the smallest
+## iPad 744). False when the page didn't say.
+const PHONE_CSS_PX := 600.0
+
+
+static func is_phone() -> bool:
+	var i := info()
+	var w := float(i.get("w", 0.0))
+	var h := float(i.get("h", 0.0))
+	return w > 0.0 and h > 0.0 and minf(w, h) < PHONE_CSS_PX
+
+
+static func _chip_tier(mobile: bool, ios: bool) -> int:
 	var i := info()
 	var g := gpu()
 	var cores := int(i.get("cores", 0))

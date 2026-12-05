@@ -267,6 +267,11 @@ static func web_tier() -> int:
 	return WebDevice.tier(OS.has_feature("web_android") or OS.has_feature("web_ios"), OS.has_feature("web_ios"))
 
 
+## A phone's browser (WebDevice.is_phone): the web build's phone budget.
+static func web_phone() -> bool:
+	return (OS.has_feature("web_ios") or OS.has_feature("web_android")) and WebDevice.is_phone()
+
+
 ## An iPad (or another big-screened Apple device) in the browser: Apple's
 ## tablet chips take the densest grass too.
 static func web_tablet() -> bool:
@@ -321,10 +326,21 @@ func apply_look(which: int) -> void:
 		# One thread for game and renderer: a notch lower, and two notches
 		# on devices outside web_capable().
 		var top := web_capable()
-		quality = mini(quality, Quality.HIGH if top else Quality.MEDIUM)
+		quality = mini(quality, web_quality_cap())
 		grass = mini(grass, (3 if web_tablet() else 2) if top else 1)
 		trees = mini(trees, 2 if top else 1)
 		msaa = maxi(msaa, 2) if which != Look.PERFORMANCE else 0
+		# The browser's plain stretch plus FSR 1's strong sharpening, on a
+		# 3D image dynamic resolution has taken down to half, turned leaf
+		# edges into hard bright-and-dark crunch (Michael's iPhone trees
+		# read as a painting): a light touch only.
+		sharpen = mini(sharpen, 1)
+
+
+## The browser's highest quality on this device: High on its top tier,
+## Medium below it.
+static func web_quality_cap() -> int:
+	return Quality.HIGH if web_capable() else Quality.MEDIUM
 
 
 ## `post` is [sharpen, bloom, vignette, grain] levels.
@@ -444,6 +460,14 @@ static func _load_saved(path: String) -> GraphicsSettings:
 			which = detect_look()
 		s.apply_look(which)
 		return s
+	if s.auto_look and OS.has_feature("web") and int(cfg.get_value(SECTION, "web_tier", -1)) != web_tier():
+		# A look the game picked (and FrameWatch may have stepped down and
+		# saved) on a tier this device no longer gets: an iPhone on the top
+		# tier ran slowly and was stepped to Performance, kept on every
+		# visit after. Start again from this tier's own look.
+		s.lean = detect_lean()
+		s.apply_look(detect_look())
+		return s
 	if s.auto_look and s.lean and web_capable() and not detect_lean():
 		# A browser on a capable chip (an Apple M chip, a desktop card)
 		# that FrameWatch once stepped to the lean form, before it stopped
@@ -514,6 +538,8 @@ func save(path := PATH) -> void:
 	cfg.set_value(GAME_SECTION, "captions", captions)
 	cfg.set_value(GAME_SECTION, "launch_monitor", launch_monitor)
 	cfg.set_value(SECTION, "look_version", LOOK_VERSION)
+	if OS.has_feature("web"):
+		cfg.set_value(SECTION, "web_tier", web_tier())
 	for key in ["look", "auto_look", "lean", "lighting", "upscaler", "dynamic_res", "sharpen", "bloom", "vignette", "grain", "grade", "ssao", "dof", "grass", "foliage_wind", "cloud_shadows", "terrain_occlusion", "trees"]:
 		cfg.set_value(SECTION, key, get(key))
 	var err := cfg.save(path)
@@ -602,6 +628,11 @@ const WEB_PIXEL_BUDGET := [0.8e6, 1.2e6, 2.1e6, 2.1e6]
 ## stretch shows stair steps below about 0.7 on a 1x screen, while on a 2x
 ## screen half is still a pixel per CSS pixel.
 const WEB_BUDGET_FLOOR := 0.7
+## A phone's budget, whatever the quality: its screen is a hand's width, so
+## 0.8 million pixels is still about 1.4 drawn pixels per CSS pixel on a
+## 3x iPhone (whose page draws at 2x, see the export's head_include), and
+## the chip has a phone's heat budget.
+const WEB_PHONE_PIXEL_BUDGET := 0.8e6
 const WEB_BUDGET_FLOOR_HIDPI := 0.5
 
 
@@ -613,7 +644,7 @@ func effective_render_scale(viewport: Viewport) -> float:
 		return render_scale
 	var size := Vector2((viewport as Window).size)
 	if OS.has_feature("web"):
-		return web_render_scale(render_scale, size.x * size.y, quality, WebDevice.pixel_ratio())
+		return web_render_scale(render_scale, size.x * size.y, quality, WebDevice.pixel_ratio(), web_phone())
 	if not integrated_gpu():
 		return render_scale
 	return minf(render_scale, budget_scale(size.x * size.y, IGPU_PIXEL_BUDGET[quality]))
@@ -621,9 +652,11 @@ func effective_render_scale(viewport: Viewport) -> float:
 
 ## The browser's 3D scale for a chosen `scale`, a window of `pixels` device
 ## pixels, `q` quality and a device pixel ratio `dpr`.
-static func web_render_scale(scale: float, pixels: float, q: int, dpr: float) -> float:
+## `phone` takes the phone's budget (WEB_PHONE_PIXEL_BUDGET).
+static func web_render_scale(scale: float, pixels: float, q: int, dpr: float, phone := false) -> float:
 	var lowest := WEB_BUDGET_FLOOR_HIDPI if dpr >= 1.4 else WEB_BUDGET_FLOOR
-	var s := minf(scale, budget_scale(pixels, WEB_PIXEL_BUDGET[q]))
+	var budget: float = minf(WEB_PIXEL_BUDGET[q], WEB_PHONE_PIXEL_BUDGET) if phone else WEB_PIXEL_BUDGET[q]
+	var s := minf(scale, budget_scale(pixels, budget))
 	return maxf(s, minf(scale, lowest))
 
 
@@ -639,6 +672,17 @@ func shadow_atlas_size() -> int:
 static func shadow_atlas_size_for(q: int, forward_plus: bool) -> int:
 	var size: int = [2048, 2048, 4096, 8192][clampi(q, 0, 3)]
 	return mini(size, 8192 if forward_plus else 4096)
+
+
+## Whether the sun's shadow map keeps 16-bit depth: everywhere but the
+## browser. Desktop drivers quietly hold a 16-bit depth map at 24 or 32
+## bits; Apple's GPUs (Safari on iPhone, iPad and Mac, through Metal) keep
+## exactly 16, and over the browser's shadow depth that broke the golfer's
+## skin into lit and shadowed blotches (yellow-green where only the grass
+## bounce lit it) and laid dark bands across the ground (Michael's
+## iPhone, 2026-12-05). WebGL 2 has 24-bit depth textures in its core.
+static func shadow_16_bits() -> bool:
+	return not OS.has_feature("web")
 
 
 ## How many directional-light shadow splits the sun draws: four at High
@@ -740,7 +784,7 @@ func apply_display(viewport: Viewport) -> void:
 		viewport.fsr_sharpness = FSR2_SHARPNESS if upscaler == Upscaler.FSR2 else 0.3
 	viewport.scaling_3d_scale = scale
 	viewport.mesh_lod_threshold = MESH_LOD_PIXELS[quality]
-	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas_size(), true)
+	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas_size(), shadow_16_bits())
 	RenderingServer.directional_soft_shadow_filter_set_quality(soft_shadow_quality())
 
 

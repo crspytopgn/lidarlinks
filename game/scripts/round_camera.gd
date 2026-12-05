@@ -77,6 +77,16 @@ var golfer: Node3D
 var _variant := 0
 var _aim_pos := Vector3.ZERO
 var _aim_look := Vector3.ZERO
+## Set by the round while the player turns the aim: the aim view glides to
+## each new pose (AIM_GLIDE_S) instead of cutting to it. The pose is worked
+## out afresh for every frame of the turn, and its lift over a rise, its
+## pitch and the ground it looks at change in steps as the line sweeps
+## over the land, so cutting to it read as judder (Michael, 2026-12-05).
+var glide_aim := false
+var _gliding := false
+## The glide's time constant: a step in the pose is mostly taken up within
+## three of these, while a steady turn lags by a hair.
+const AIM_GLIDE_S := 0.07
 ## Hole flyover: a path the camera flies before the first shot; empty when
 ## not flying.
 var _fly_path := PackedVector3Array()
@@ -170,9 +180,40 @@ func aim(ball: Vector3, dir: Vector3, putting: bool, reach := 0.0) -> void:
 	_aim_look = _look
 	if flying():
 		return
-	position = pos
-	_look_now = _look
+	_place_aim()
+
+
+## Puts the camera at the aim pose: at once, or gliding there (glide_aim).
+func _place_aim() -> void:
+	_gliding = glide_aim and is_inside_tree()
+	if _gliding:
+		return
+	position = _aim_pos
+	_look_now = _aim_look
 	look_at(_look_now)
+
+
+func _process(delta: float) -> void:
+	if not _gliding:
+		return
+	if flying() or _shot != null or _outro:
+		_gliding = false
+		return
+	var k := glide_step(delta)
+	position = position.lerp(_aim_pos, k)
+	_look_now = _look_now.lerp(_aim_look, k)
+	if position.distance_to(_aim_pos) < 0.001 and _look_now.distance_to(_aim_look) < 0.001:
+		position = _aim_pos
+		_look_now = _aim_look
+		_gliding = false
+	if not position.is_equal_approx(_look_now):
+		look_at(_look_now)
+
+
+## The share of the way to the aim pose a frame of `delta` seconds glides:
+## frame-rate independent, so 30 and 120 fps glide alike.
+static func glide_step(delta: float) -> float:
+	return 1.0 - exp(-maxf(delta, 0.0) / AIM_GLIDE_S)
 
 
 ## How much further back the aim view stands with a narrower lens than
@@ -186,6 +227,7 @@ static func lens_factor(fov_degrees: float) -> float:
 func look_from(pos: Vector3, look: Vector3) -> void:
 	_outro = false
 	_shot = null
+	_gliding = false
 	if flying():
 		end_flyover()
 	position = pos
@@ -226,9 +268,7 @@ func _aim_over_rise(ball: Vector3, dir: Vector3, start: Vector3, target: Vector3
 	_aim_look = _look
 	if flying():
 		return true
-	position = pos
-	_look_now = _look
-	look_at(_look_now)
+	_place_aim()
 	return true
 
 

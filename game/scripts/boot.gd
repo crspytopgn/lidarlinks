@@ -75,6 +75,8 @@ func _ready() -> void:
 	GlassTheme.install()
 	# Browser on a phone or tablet: lets every text box open the keyboard.
 	WebTextInput.install(get_tree())
+	# Browser on a phone held upright: asks to turn it sideways.
+	RotateHint.install(get_tree())
 	if not OS.has_feature("web"):
 		# The display mode, window size and volumes the launcher may have set.
 		_graphics.apply_display(get_viewport())
