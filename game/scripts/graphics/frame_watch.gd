@@ -58,6 +58,9 @@ func _process(delta: float) -> void:
 	if _settle > 0.0:
 		_settle -= delta
 		return
+	# Still-frame sharpening halves the frame rate on purpose.
+	if _dynamic != null and _dynamic.still_frame():
+		return
 	var ms := delta * 1000.0
 	if ms < HITCH_MS:
 		_times.append(ms)

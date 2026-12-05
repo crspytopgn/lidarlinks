@@ -4406,6 +4406,7 @@ func _build_world() -> void:
 	post = PostProcess.new()
 	add_child(post)
 	dynamic_resolution = DynamicResolution.new()
+	dynamic_resolution.can_rest = _still_scene
 	add_child(dynamic_resolution)
 	# A look the game picked steps down if this machine can't keep up.
 	if DisplayServer.get_name() != "headless" and not FrameBenchmark.wanted():
@@ -4556,6 +4557,7 @@ func _apply_graphics() -> void:
 	CrzTerrain.photo_ground = graphics.lighting == GraphicsSettings.Lighting.PHOTOREAL
 	RenderingServer.global_shader_parameter_set("billboard_photo", 1.0 if CrzTerrain.photo_ground else 0.0)
 	GroundShade.set_near(TreeFactory.impostor_distance() if TreeFactory.enabled() else 0.0)
+	GroundShade.set_terrain_near(graphics.shadow_distance())
 	if grass.level != graphics.grass and hole != null:
 		grass.setup(hole.terrain, graphics.grass)
 		fescue.setup(hole.terrain, graphics.grass)
@@ -4598,6 +4600,14 @@ func _apply_graphics() -> void:
 		_update_wind_shaders()
 		if hole != null:
 			_update_hud()
+
+
+## Whether nothing fast is on screen, so a still camera can show a
+## sharper picture at half the frame rate (DynamicResolution): the player
+## lining up a shot, with the golfer over the ball rather than walking in.
+func _still_scene() -> bool:
+	return state == State.AIM and not _aim_drag and golfer != null \
+			and not golfer.busy() and not golfer.walking()
 
 
 ## FrameWatch stepped the look down: apply it and say so.

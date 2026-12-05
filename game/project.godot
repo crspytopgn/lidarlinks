@@ -102,6 +102,10 @@ ground_shade_near={
 "type": "float",
 "value": 0.0
 }
+ground_terrain_near={
+"type": "float",
+"value": 0.0
+}
 cloud_shadow={
 "type": "float",
 "value": 0.0

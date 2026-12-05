@@ -2615,6 +2615,18 @@ func _test_graphics_settings() -> void:
 	chosen.apply_look(GraphicsSettings.Look.NATURAL)
 	chosen.auto_look = false
 	_check(FrameWatch.next_look(chosen) < 0, "frame watch: a look the player chose stays")
+	# Still-frame sharpening: half the frame rate buys the square root of
+	# two along each side, never past native (or a scale asked above it).
+	var dyn := DynamicResolution.new()
+	dyn.max_scale = 0.7
+	_check(absf(dyn.rest_scale(0.7) - 0.7 * sqrt(2.0)) < 0.001, "still frame: sqrt(2) the moving scale")
+	_check(is_equal_approx(dyn.rest_scale(0.9), 1.0), "still frame: no sharper than native")
+	dyn.max_scale = 1.2
+	_check(is_equal_approx(dyn.rest_scale(1.0), 1.2), "still frame: up to a scale the player asked above native")
+	_check(not dyn.still_frame(), "still frame: moving frames count for the frame watch")
+	dyn.resting = true
+	_check(dyn.still_frame(), "still frame: the frame watch leaves resting frames out")
+	dyn.free()
 	auto.save(path)
 	var auto_loaded := GraphicsSettings.load_saved(path)
 	_check(auto_loaded.lean and auto_loaded.auto_look and auto_loaded.grass == 0, "lean look saved")
@@ -2805,6 +2817,9 @@ func _test_ground_shade() -> void:
 		var img := atlas.get_image()
 		_check(img.get_pixel(GroundShade.SHAPE_CELL + 5, 5).r > 0.9 and img.get_pixel(5, 5).r < 0.1, "a type's shape sits in its own cell")
 	_check(GroundShade.shape_atlas([]) == null, "no atlas without shapes")
+	# The hill shade's height grid: 2.5 m apart, at most 320 along a side.
+	_check(GroundShade.terrain_grid(Rect2(0, 0, 100, 50)) == Vector2i(40, 20), "hill shade: 2.5 m grid")
+	_check(GroundShade.terrain_grid(Rect2(0, 0, 1600, 800)) == Vector2i(320, 160), "hill shade: grid capped on a big hole")
 	# A 3D object's footprint: its top rows (least y) are set; in the atlas,
 	# after the billboard shapes, it is flipped so v runs along Godot +z.
 	var footprint := Image.create(16, 16, false, Image.FORMAT_L8)

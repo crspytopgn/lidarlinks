@@ -545,14 +545,23 @@ static func is_forward_plus() -> bool:
 ## How far the sun's shadows reach. The browser keeps them nearer, so its
 ## one shadow map is spent where the player looks (sharper shadows); the
 ## baked ground shade carries the far trees' shadows.
+## The sun shadow's reach in the browser (shadow_distance).
+const WEB_SHADOW_DISTANCE := 120.0
+
+
 func shadow_distance() -> float:
 	var d: float = [150.0, 250.0, 400.0, 600.0][quality]
 	# Built-in graphics, like the browser, keep the sun's shadow map to the
 	# near course (the baked ground shade carries the far trees' shadows):
 	# sun shadows were a fifth of an M4's frame, and the four splits then
 	# cover less ground each, so near shadows get sharper, not worse.
+	# The browser keeps it shorter still: past the trees' impostor distance
+	# (70 m at most there) the baked ground shade carries both the trees'
+	# shadows and the hills' own (GroundShade.terrain_layer), so the map's
+	# far split covers 10 to 120 m rather than 10 to 200, a sharper shadow
+	# for the same cost, with fewer ground chunks drawn into it.
 	if OS.has_feature("web"):
-		return minf(d, 200.0)
+		return minf(d, WEB_SHADOW_DISTANCE)
 	return minf(d, 250.0) if integrated_gpu() else d
 
 
