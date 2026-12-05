@@ -255,12 +255,14 @@ jobs:
       # Headless runs never compile shaders, so render real frames with Mesa's
       # software drivers: Compatibility (what the web build uses) on llvmpipe
       # and Forward+ on lavapipe. Script and shader errors fail the step.
+      # --fixed-fps: the flyover moves on the clock, so without it a slow
+      # runner measured the budget at a different point of the hole each run.
       - name: Render check
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb libgl1-mesa-dri mesa-vulkan-drivers > /dev/null
           for method in gl_compatibility forward_plus; do
-            xvfb-run -a -s "-screen 0 1280x720x24" ~/godot/godot --path game --rendering-method $method \
+            xvfb-run -a -s "-screen 0 1280x720x24" ~/godot/godot --path game --fixed-fps 60 --rendering-method $method \
               -s res://tests/render_check.gd -- "$PWD/render-$method.png" 2>&1 | tee render-$method.log
             if grep -E "SHADER ERROR|SCRIPT ERROR|Parse Error|Compile Error|Failed to load script" render-$method.log; then exit 1; fi
             grep -q "RENDER CHECK DONE" render-$method.log
