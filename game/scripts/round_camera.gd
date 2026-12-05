@@ -46,6 +46,9 @@ const SHELF_AHEAD := 20.0
 const SHELF_DROP := 1.0
 const AIM_FRAME_FOV := 50.0  ## framing over a rise assumes at most this vertical field of view
 const PUTT_LOOK_AHEAD := 6.0
+## Height of the golfer's head over the ball at a putting address (m), which
+## the putting view keeps in the frame.
+const PUTT_HEAD_UP := 1.65
 ## Shots that carry further than this get the landing view.
 const LANDING_VIEW_MIN_CARRY := 70.0
 ## The landing view sits short of the landing point and off to the side,
@@ -156,6 +159,17 @@ func aim(ball: Vector3, dir: Vector3, putting: bool, reach := 0.0) -> void:
 	var pos := _above_ground(ball - dir * back + Vector3.UP * up)
 	if putting:
 		_look = ball + dir * PUTT_LOOK_AHEAD
+		# Keep the golfer's head in the picture: looking down at a point
+		# 6 m ahead cut it off at the top of the frame on short putts and
+		# with the TV lens. Pitch to the middle of ball and head, but never
+		# so high the ball leaves the lower part of the frame.
+		var half_p := deg_to_rad(minf(fov, AIM_FRAME_FOV)) * 0.5
+		var head := ball + Vector3.UP * PUTT_HEAD_UP
+		var mid := (_angle_below(pos, ball) + _angle_below(pos, head)) * 0.5
+		var pitch_p := maxf(mid, _angle_below(pos, ball) - half_p * 0.8)
+		if pitch_p < _angle_below(pos, _look):
+			var flat_p := Vector3(dir.x, 0.0, dir.z).normalized()
+			_look = pos + flat_p * PUTT_LOOK_AHEAD + Vector3.DOWN * tan(pitch_p) * PUTT_LOOK_AHEAD
 	else:
 		var ahead := ball + dir * AIM_LOOK_AHEAD
 		_look = Vector3(ahead.x, maxf(ball.y, _ground(ahead)) + AIM_LOOK_UP, ahead.z)
@@ -303,6 +317,7 @@ func follow(shot: ShotResult, pin := Vector3.ZERO, putting := false, variant := 
 			variant = _variant
 		director = ShotDirector.plan(shot, pin, terrain, position, putting, variant, blockers, follow_ball)
 		director.golfer = golfer
+		director.half_fov_deg = fov * 0.5
 		return
 	if shot.carry_m >= LANDING_VIEW_MIN_CARRY:
 		_landing_time = time_near(shot, shot.first_landing)
@@ -347,10 +362,15 @@ func update(delta: float, t: float, ball: Vector3) -> void:
 		# and settles the way a person's does.
 		if snapped:
 			_look_vel = Vector3.ZERO
-		var dt := minf(delta, 0.05)
-		var acc := (_look - _look_now) * OPERATOR_FOLLOW * OPERATOR_FOLLOW - _look_vel * 2.0 * OPERATOR_DAMPING * OPERATOR_FOLLOW
-		_look_vel += acc * dt
-		_look_now += _look_vel * dt
+		# Stepped, not cut short: a long frame clipped to 0.05 s left the
+		# pan trailing the ball on slow devices.
+		var left := delta
+		while left > 1e-5:
+			var dt := minf(left, 0.02)
+			var acc := (_look - _look_now) * OPERATOR_FOLLOW * OPERATOR_FOLLOW - _look_vel * 2.0 * OPERATOR_DAMPING * OPERATOR_FOLLOW
+			_look_vel += acc * dt
+			_look_now += _look_vel * dt
+			left -= dt
 	else:
 		_look_now = _look_now.lerp(_look, 1.0 - exp(-delta * 8.0))
 	var to_look := _look_now - position

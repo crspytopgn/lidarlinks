@@ -34,6 +34,8 @@ const FOLLOW_TURN := 1.2
 ## Seconds the follow camera takes to settle from its flight framing to its
 ## low roll framing after the first landing.
 const FOLLOW_SETTLE_S := 1.2
+## The follow camera's spring is stepped at most this many seconds at a time.
+const FOLLOW_STEP_S := 0.05
 ## Shorter shots than this stay on the behind and pin cameras.
 const FULL_SHOT_CARRY := 60.0
 ## Landings this close to the pin cut to the camera behind the green.
@@ -46,8 +48,6 @@ const LANDING_UP := 6.0
 const LANDING_PAST_REST := 20.0  ## the landing camera stands at least this far past where the ball stops
 const PIN_BEYOND := 13.0
 const PIN_UP := 2.6
-const PUTT_BACK := 2.8
-const PUTT_UP := 1.15
 ## The putting camera keeps this far (sideways) from the golfer, who stands
 ## beside the line: easing after the ball it used to pass through their hips,
 ## and it stopped right behind them as they walked to the hole. 1.3 m from
@@ -55,6 +55,11 @@ const PUTT_UP := 1.15
 ## across the lens as it eased after the ball.
 const PUTT_GOLFER_CLEAR := 2.0
 const KEEP_ABOVE_GROUND := 1.2
+## How far (m) a putt runs before the putting camera starts to trail it,
+## and where the ball sits in the frame (share of the way down from the
+## middle to the bottom edge).
+const PUTT_HOLD_M := 3.5
+const PUTT_BALL_LOW := 0.55
 ## A fixed camera keeps this far from any tree trunk, canopy or building,
 ## so it never stands inside a tree with the screen full of leaves.
 const CLEAR_M := 5.0
@@ -85,6 +90,11 @@ var _t_land := INF
 var _roll := 0.0
 ## The golfer the putting camera keeps clear of (null: none).
 var golfer: Node3D
+## Half the camera's vertical field of view (degrees), for framing putts.
+var half_fov_deg := 20.0
+## The putting camera's starting place and the ball's (see _putt_place).
+var _putt_from := Vector3.INF
+var _putt_start := Vector3.ZERO
 
 
 ## Plans the cameras for `shot`. `behind` is where the camera stood at
@@ -185,12 +195,8 @@ func step(t: float, ball: Vector3, from: Vector3, delta: float) -> Array:
 		Cam.FOLLOW:
 			pos = _follow(t, ball, from, delta)
 		Cam.PUTT:
-			var aim := Vector3(_pin.x - ball.x, 0.0, _pin.z - ball.z)
-			var back := _dir if aim.length() < 1.0 else aim.normalized()
-			var want := _above(ball - back * PUTT_BACK + Vector3.UP * PUTT_UP)
-			pos = want if cut else from.lerp(want, 1.0 - exp(-delta * 2.5))
-			pos = _clear_of_golfer(pos)
-			look = ball.lerp(_pin, 0.25)
+			pos = _putt_place(ball, from, delta)
+			look = _putt_look(pos, ball)
 		_:
 			pos = fixed.get(cam, from)
 	return [pos, look, cut]
@@ -198,7 +204,21 @@ func step(t: float, ball: Vector3, from: Vector3, delta: float) -> Array:
 
 ## The follow camera's next place, from `from`, `delta` seconds on.
 func _follow(t: float, ball: Vector3, from: Vector3, delta: float) -> Vector3:
-	var dt := minf(delta, 0.05)
+	# In steps of at most FOLLOW_STEP_S: one long frame (a slow device, a
+	# hitch) used to be cut to 0.05 s, so below 20 fps the camera fell
+	# behind the ball it follows and the roll ended with the ball out of
+	# the picture (one-hole 2K25 pass).
+	var pos := from
+	var left := delta
+	while left > 1e-5:
+		var dt := minf(left, FOLLOW_STEP_S)
+		pos = _follow_step(t, ball, pos, dt)
+		left -= dt
+	return pos
+
+
+## One step of the follow camera (see _follow).
+func _follow_step(t: float, ball: Vector3, from: Vector3, dt: float) -> Vector3:
 	if dt <= 0.0:
 		return from
 	# Turn towards where the ball is heading, slowly, so a fade or a kick
@@ -222,6 +242,38 @@ func _follow(t: float, ball: Vector3, from: Vector3, delta: float) -> Vector3:
 	var k := lerpf(FOLLOW_STIFF_AIR, FOLLOW_STIFF_ROLL, w)
 	_vel += ((want - from) * k * k - _vel * 2.0 * k) * dt
 	return _above(from + _vel * dt)
+
+
+## The putting camera's place: it holds where the player's view stood
+## until the ball is PUTT_HOLD_M down the line, then trails it at that
+## distance, as TV holds the shot and lets the ball run to the hole. It
+## used to follow the ball from the stroke, 2.8 m behind it, so it ran
+## past the golfer: his head went out of the top of the frame, or it
+## looked steeply down at the grass with his feet at the top.
+func _putt_place(ball: Vector3, from: Vector3, delta: float) -> Vector3:
+	if _putt_from == Vector3.INF:
+		_putt_from = from
+		_putt_start = _shot.points[0] if _shot.points.size() > 0 else ball
+	var line := Vector3(ball.x - _putt_start.x, 0.0, ball.z - _putt_start.z)
+	var gone := line.dot(_dir)
+	if gone < PUTT_HOLD_M:
+		return _putt_from
+	var keep := Vector3(_putt_from.x - _putt_start.x, 0.0, _putt_from.z - _putt_start.z).length() + PUTT_HOLD_M
+	var want := _above(Vector3(ball.x, 0.0, ball.z) - _dir * keep + Vector3.UP * (ball.y + _putt_from.y - _putt_start.y))
+	return _clear_of_golfer(from.lerp(want, 1.0 - exp(-minf(delta, 0.25) * 4.0)))
+
+
+## Where the putting camera at `pos` looks: along the line past the ball,
+## pitched so the ball sits PUTT_BALL_LOW of the way to the bottom of the
+## frame (a fixed look at the ball turned the picture down at the turf).
+func _putt_look(pos: Vector3, ball: Vector3) -> Vector3:
+	var ahead := ball.lerp(_pin, 0.35)
+	var flat := Vector2(ahead.x - pos.x, ahead.z - pos.z).length()
+	var to_ball := Vector2(ball.x - pos.x, ball.z - pos.z).length()
+	if flat < 0.5 or to_ball < 0.3:
+		return ahead
+	var pitch := atan2(pos.y - ball.y, to_ball) - deg_to_rad(half_fov_deg) * PUTT_BALL_LOW
+	return Vector3(ahead.x, pos.y - tan(pitch) * flat, ahead.z)
 
 
 ## `p` moved straight out sideways until it is PUTT_GOLFER_CLEAR from the

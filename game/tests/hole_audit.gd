@@ -41,6 +41,9 @@ func _process(_d: float) -> bool:
 	_frames += 1
 	if _frames == 1:
 		_game.graphics.dynamic_res = 0
+		# The software renderer draws a frame a second: FrameWatch would step
+		# the look down to Performance before the views are taken.
+		_game.graphics.auto_look = false
 		var a := OS.get_cmdline_user_args()
 		if a.size() > 3:
 			_game.graphics.time_of_day = int(a[3])
