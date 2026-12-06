@@ -175,6 +175,9 @@ uniform float native_ground_strength = 0.65;
 // biome's wild grass (DesignedTerrain): none on snow or desert ground.
 uniform float long_grass = 1.0;
 const float LONG_GRASS_ROUGH = 0.35;
+// Mown turf's brightest blades against the lawn scan's mean (the
+// textured branch clips the rest: no straw on a fairway).
+const float MOWN_CLIP = 1.08;
 // Where it comes in (m): nearer, the photo texture and the 3D tufts are
 // the texture.
 const vec2 LONG_GRASS_FROM = vec2(14.0, 40.0);
@@ -556,6 +559,11 @@ void fragment() {
 		// up close; a green's sward is dense and even, with no dead blades
 		// lying on top, so clip its highlights on close-cut turf.
 		g = mix(g, min(g, grass_mean * 1.2), cut * cut);
+		// A fairway is cut every day or two and the clippings boxed off: no
+		// straw lying on top either. The lawn scan's pale dead blades drew
+		// the approach as scratchy hay beside 2K25's dense, even sward
+		// (round 6), so mown turf clips them too.
+		g = mix(g, min(g, grass_mean * MOWN_CLIP), mown_here * (1.0 - cut));
 		// Most of the ground is one surface: the rough's and the sand's
 		// textures are read only where they have a share (the same
 		// result, fewer samples).

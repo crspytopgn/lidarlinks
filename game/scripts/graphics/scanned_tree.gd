@@ -40,6 +40,14 @@ const GAP_SHARE := 0.33
 const GAP_FROM := 0.3
 ## lobe_noise above this is a gap: about GAP_SHARE of the clusters.
 const GAP_CUT := 0.56
+## Holes: small openings through the outer crown, a leaf cluster or two
+## across, where the sky shows through, as in any real broadleaf (and in
+## 2K25's crowns beside our solid ones, round 6). From HOLE_FROM of the
+## radius out, clusters where a finer lobe noise (cells of HOLE_M) passes
+## HOLE_CUT are dropped: about 15% more of the outer crown.
+const HOLE_M := 0.75
+const HOLE_FROM := 0.55
+const HOLE_CUT := 0.66
 
 ## Tree name -> Poly Haven asset (the textures' prefix).
 const ASSETS := {
@@ -165,6 +173,8 @@ static func build(name: String, mirror: bool, lite := false, gaps := true) -> Ar
 		# every scanned cluster kept, a crown drew as one solid painted
 		# mass (one-hole 2K25 pass, round 3).
 		if kind != 2 and gaps and out > GAP_FROM and lobe_noise(p / LOBE_M) > GAP_CUT:
+			continue
+		if kind != 2 and gaps and out > HOLE_FROM and lobe_noise(p / HOLE_M + Vector3(17.3, 5.1, 9.7)) > HOLE_CUT:
 			continue
 		var n := (rel / crown_r).normalized() if rel.length_squared() > 1e-6 else Vector3.UP
 		var sway := clampf(out * 0.6 + p.y / top * 0.6, 0.0, 1.0)

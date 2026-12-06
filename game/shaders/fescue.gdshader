@@ -95,7 +95,16 @@ void fragment() {
 	// little, but not so much that a far tuft closes into a solid blob.
 	vec2 texels = vec2(textureSize(atlas, 0)) * 0.5;
 	float lod = log2(max(max(length(dFdx(UV) * texels), length(dFdy(UV) * texels)), 1.0));
-	if (t.a * (1.0 + lod * 0.04) < 0.5) {
+	// From a few mips down a tuft's blades blur into a smooth alpha that,
+	// cut at one level, drew each tuft as a solid flat-topped block: a row
+	// of golden hay bales along a wood's edge 40 m off (round 6). There the
+	// cut wanders per texel of that mip (fixed to the card, so it doesn't
+	// crawl), so a tuft covers about its blades' share of itself and stays
+	// wispy, as long grass is.
+	float stipple = smoothstep(1.5, 3.5, lod);
+	vec2 cell_uv = floor(uv * vec2(textureSize(atlas, 0)) / exp2(floor(lod)));
+	float cut_at = mix(0.5, 0.12 + 0.76 * fract(sin(dot(cell_uv, vec2(12.9898, 78.233))) * 43758.5453), stipple);
+	if (t.a * mix(1.0 + lod * 0.04, 1.15, stipple) < cut_at) {
 		discard;
 	}
 	// The blades' own grey-green and straw, pulled towards the ground's
