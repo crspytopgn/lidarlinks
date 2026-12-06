@@ -83,6 +83,11 @@ varying float crown_up;
 // through every other leaf, so in photos the bottom of a tree is a deep
 // green-black under a bright top.
 uniform float underside_shade = 0.55;
+// How far a scanned card's normal tilts its own way off the crown's. At 0.9
+// each card lit as one flat patch, lime or dark, and crowns read as oil
+// paint dabs (one-hole 2K25 pass, round 3); the card's photo already holds
+// its leaves' own light and shade.
+const float SCAN_CARD_TILT = 0.4;
 
 #include "res://shaders/tree_wind.gdshaderinc"
 #include "res://shaders/tree_tint.gdshaderinc"
@@ -412,7 +417,7 @@ void fragment() {
 		// break into lit and shaded clusters like a photo, not one smooth
 		// painted blob.
 		float r = info.r;
-		NORMAL = normalize(NORMAL + (vec3(fract(r * 7.31), fract(r * 13.17), fract(r * 3.71)) - 0.5) * 0.9);
+		NORMAL = normalize(NORMAL + (vec3(fract(r * 7.31), fract(r * 13.17), fract(r * 3.71)) - 0.5) * SCAN_CARD_TILT);
 	}
 	if (bake_normal) {
 		ALBEDO = vec3(0.0);

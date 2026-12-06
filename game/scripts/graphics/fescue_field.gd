@@ -35,6 +35,12 @@ const SURFACES := [Surface.Type.DEEP_ROUGH]
 ## footprint. It grows on the deep rough out to UNDER_REACH_DEEP crown radii
 ## from the trunk, and on the plain rough only under the crown itself.
 const UNDER_DENSITY := [0.0, 0.5, 0.8, 1.1]
+## Boulder skirts (skirt()): tufts per metre round each, how far past its
+## edge they reach (m), their heights (m), and the ground they grow on.
+const SKIRT_PER_M := 7.0
+const SKIRT_OUT := 1.4
+const SKIRT_HEIGHT := Vector2(0.45, 0.9)
+const SKIRT_ON := [Surface.Type.ROUGH, Surface.Type.DEEP_ROUGH]
 const UNDER_REACH_DEEP := 1.3
 const UNDER_REACH_ROUGH := 0.9
 ## Scanned plant cards (MegascansCards, private pack, desktop only): a
@@ -560,6 +566,41 @@ static func _surfaces_near(t: CourseTerrain, origin: Vector2) -> Dictionary:
 		for i in n + 1:
 			out[t.surface_at(origin.x - REED_REACH + i * SCAN_STEP, origin.y - REED_REACH + j * SCAN_STEP)] = true
 	return out
+
+
+## Long grass round the foot of boulders: `bases` holds (x, z, radius) for
+## each, and every one gets a skirt of fescue tufts from just inside its
+## edge to a metre or so out, where the ground is rough. A boulder on bare
+## mown rough read as a prop dropped on the lawn (one-hole 2K25 pass,
+## round 3); real ones sit in the grass the mower can't reach. Null when
+## no tuft finds rough or there is no fescue atlas.
+static func skirt(t: CourseTerrain, bases: PackedVector3Array, seed_value: int) -> MultiMesh:
+	if not available() or bases.is_empty() or Biome.wild_grass(Biome.of(t)) <= 0.0:
+		return null
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	_buf = PackedFloat32Array()
+	for b: Vector3 in bases:
+		var r := maxf(b.z, 0.2)
+		var n := roundi(TAU * (r + SKIRT_OUT * 0.5) * SKIRT_PER_M)
+		for i in n:
+			var a := rng.randf() * TAU
+			var d := r * rng.randf_range(0.65, 1.0) + rng.randf() * rng.randf() * SKIRT_OUT
+			var x := b.x + cos(a) * d
+			var z := b.y + sin(a) * d
+			var yaw := rng.randf() * TAU
+			var pick := rng.randf()
+			var tone := rng.randf()
+			var h := rng.randf_range(SKIRT_HEIGHT.x, SKIRT_HEIGHT.y) * lerpf(1.0, 0.6, clampf((d - r) / SKIRT_OUT, 0.0, 1.0))
+			if not SKIRT_ON.has(t.surface_at(x, z)) or t.finish_at(x, z) != 0:
+				continue
+			var c := t.ground_color_at(x, z).lerp(native_colour(tone), 0.25)
+			_put(t, x, z, yaw, h * rng.randf_range(1.0, 1.4), h, c, pick, -0.03)
+	var rows := _buf
+	_buf = PackedFloat32Array()
+	if rows.is_empty():
+		return null
+	return _multimesh(rows, _shared_mesh())
 
 
 static func _multimesh(buffer: PackedFloat32Array, mesh: Mesh) -> MultiMesh:

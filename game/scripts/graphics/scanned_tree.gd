@@ -29,6 +29,15 @@ static var hd := false:
 			TreeFactory.clear_materials()
 ## Leaf cards in a lite mesh (see build).
 const LITE_CARDS := 1000.0
+## Lobes and gaps in broadleaf crowns (see build): the size (m) of a lobe,
+## about the share of leaf clusters dropped to open the gaps, and how far
+## out from the crown's middle (0 to 1 of its radius) they start, so the
+## heart of the crown stays a dark mass behind them.
+const LOBE_M := 1.9
+const GAP_SHARE := 0.33
+const GAP_FROM := 0.3
+## lobe_noise above this is a gap: about GAP_SHARE of the clusters.
+const GAP_CUT := 0.56
 
 ## Tree name -> Poly Haven asset (the textures' prefix).
 const ASSETS := {
@@ -91,7 +100,7 @@ static func leaf_textures(name: String) -> Array[Texture2D]:
 ## from one scan), or null. `lite` gives the cheap version drawn between
 ## TreeFactory's lite and impostor distances: about LITE_CARDS leaves,
 ## grown to keep the crown's cover, and the lite bark.
-static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
+static func build(name: String, mirror: bool, lite := false, gaps := true) -> ArrayMesh:
 	var f := FileAccess.open(DIR + name + ".oltree", FileAccess.READ)
 	if f == null or f.get_buffer(8).get_string_from_ascii() != "OLTREE1":
 		return null
@@ -149,6 +158,12 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 		o += 28
 		var rel := (p - crown_c) / crown_r
 		var out := clampf(rel.length(), 0.0, 1.0)
+		# Gaps between the crown's lobes: real broadleaf crowns are clumps of
+		# foliage on their limbs with sky and shade between them. With
+		# every scanned cluster kept, a crown drew as one solid painted
+		# mass (one-hole 2K25 pass, round 3).
+		if kind != 2 and gaps and out > GAP_FROM and lobe_noise(p / LOBE_M) > GAP_CUT:
+			continue
 		var n := (rel / crown_r).normalized() if rel.length_squared() > 1e-6 else Vector3.UP
 		var sway := clampf(out * 0.6 + p.y / top * 0.6, 0.0, 1.0)
 		# Kind 2: a core card of a conifer, the solid shaded middle.
@@ -179,6 +194,15 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 		li[t + 4] = b + 2
 		li[t + 5] = b + 3
 		c += 1
+	# The gaps left fewer cards than were made room for.
+	lv.resize(c * 4)
+	ln.resize(c * 4)
+	lu.resize(c * 4)
+	lc.resize(c * 4)
+	li.resize(c * 6)
+	if lite:
+		lr.resize(c * 16)
+		lt.resize(c * 4)
 	if lite and o < d.size():
 		bark = []
 		_read_bark(d, o, sx, bark)
@@ -204,6 +228,34 @@ static func build(name: String, mirror: bool, lite := false) -> ArrayMesh:
 
 ## Reads a bark block at `o` into `out` ([vertices, normals, uvs, colours,
 ## indices]); returns the offset after it.
+## Smooth value noise in 0..1 at `p` (lattice cells of 1), for the crowns'
+## lobes: the same everywhere a tree of a kind is built, so its full, lite
+## and impostor forms open the same gaps.
+static func lobe_noise(p: Vector3) -> float:
+	var i := p.floor()
+	var f := p - i
+	var u := f * f * (Vector3.ONE * 3.0 - f * 2.0)
+	var n000 := _lattice(i)
+	var n100 := _lattice(i + Vector3(1, 0, 0))
+	var n010 := _lattice(i + Vector3(0, 1, 0))
+	var n110 := _lattice(i + Vector3(1, 1, 0))
+	var n001 := _lattice(i + Vector3(0, 0, 1))
+	var n101 := _lattice(i + Vector3(1, 0, 1))
+	var n011 := _lattice(i + Vector3(0, 1, 1))
+	var n111 := _lattice(i + Vector3(1, 1, 1))
+	var x00 := lerpf(n000, n100, u.x)
+	var x10 := lerpf(n010, n110, u.x)
+	var x01 := lerpf(n001, n101, u.x)
+	var x11 := lerpf(n011, n111, u.x)
+	return lerpf(lerpf(x00, x10, u.y), lerpf(x01, x11, u.y), u.z)
+
+
+static func _lattice(c: Vector3) -> float:
+	var h := int(c.x) * 73856093 ^ int(c.y) * 19349663 ^ int(c.z) * 83492791
+	h = (h ^ (h >> 13)) * 1274126177
+	return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0
+
+
 static func _read_bark(d: PackedByteArray, o: int, sx: float, out: Array) -> int:
 	var nv := d.decode_u32(o)
 	var ni := d.decode_u32(o + 4)
