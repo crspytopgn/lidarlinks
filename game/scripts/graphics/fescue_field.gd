@@ -20,6 +20,11 @@ const SHADER := preload("res://shaders/fescue.gdshader")
 const CHUNK := 32.0
 ## Milliseconds a frame spent building fescue (FescueField._build).
 const BUILD_BUDGET_MS := 2.5
+## Set while a still frame waits for the grass (LookCheck): build with
+## FAST_BUDGET_MS a frame instead, as no one is playing.
+static var fast_build := false
+const FAST_BUDGET_MS := 200.0
+const FAST_CHUNKS := 16
 ## Chunks the camera left are kept hidden, up to this many, rather than
 ## freed: broadcast cameras go back and forth between the tee, the landing
 ## area and the green, and rebuilding each was most of the stutter.
@@ -59,6 +64,23 @@ const UNDER_MIN_RADIUS := 1.5
 const UNDER_HEIGHT := Vector2(1.1, 2.1)
 const UNDER_WIDTH := Vector2(1.8, 2.6)
 const UNDER_SHADE := 0.72
+## Scrub stands: clumps of brush (bramble, broom, bracken) out on open
+## deep rough, so a bare hillside out of play reads as wild ground with
+## something on it, as real ones do, rather than an empty lawn (one-hole
+## 2K25 pass, round 5: the hill left of Kettle Hollow's 2nd was 200 m of
+## nothing). One try per SCRUB_CELL m square; a stand grows in about
+## SCRUB_SHARE of them, only where the ground is deep rough for
+## SCRUB_CLEAR m all round (never at the edge of play). Its radius (m),
+## its tufts' heights (m) and per square metre, and the share of stands
+## that are bracken-brown rather than dark green.
+const SCRUB_CELL := 16.0
+const SCRUB_SHARE := 0.35
+const SCRUB_CLEAR := 8.0
+const SCRUB_RADIUS := Vector2(3.0, 7.5)
+const SCRUB_HEIGHT := Vector2(0.7, 1.6)
+const SCRUB_DENSITY := 1.0
+const SCRUB_BRACKEN := 0.3
+const SCRUB_BRACKEN_COLOUR := Color(0.43, 0.38, 0.22)
 ## Native grass: golden drifts on the deep rough. The noise's feature size
 ## (m), the noise level a drift starts at (shaders/terrain.gdshader
 ## native_at mirrors these) and the width of its soft edge,
@@ -132,6 +154,14 @@ const FAR_GAIN_FORWARD_PLUS := 0.7
 
 var terrain: CourseTerrain
 var level := 0
+## True while fescue chunks round the camera are still to be built
+## (LookCheck waits for it: on a slow renderer a still frame was taken
+## before the far fescue had grown, so audits never showed it).
+var pending := false
+## The camera's heading on the ground (x, z), set each frame by the round:
+## chunks in front of it are built first (BEHIND_COST).
+var facing := Vector2.ZERO
+const BEHIND_COST := 3.0
 var _chunks := {}  ## Vector2i -> Node3D of MultiMeshInstance3Ds (null for an empty chunk)
 var _crowns := {}  ## Vector2i chunk -> PackedVector3Array of crowns centred in it
 var _meadow := {}  ## Vector2i meadow chunk -> MultiMeshInstance3D (null for an empty chunk)
@@ -206,10 +236,23 @@ func update_around(eye: Vector3) -> void:
 					_chunks[key] = kept
 				else:
 					wanted.append(key)
+	# Nearest first, but what the camera faces before what is behind it:
+	# a far hill in view filled in last, some ten seconds after a cut to a
+	# new tee, behind every chunk at the camera's back.
+	var look := facing.normalized() if facing.length_squared() > 0.0 else Vector2.ZERO
+	var order := func(k: Vector2i) -> float:
+		var to := _centre(k) - here
+		var d := to.length()
+		return d * (BEHIND_COST if d > CHUNK and to.dot(look) < -0.2 * d else 1.0)
 	wanted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return _centre(a).distance_squared_to(here) < _centre(b).distance_squared_to(here))
-	if not _building and not wanted.is_empty():
-		_build_in_frames(wanted[0])
+		return order.call(a) < order.call(b))
+	# Waiting on a still frame, several whole chunks a frame (each build
+	# then finishes without yielding).
+	var built := 0
+	while not _building and built < wanted.size() and built < (FAST_CHUNKS if fast_build else 1):
+		_build_in_frames(wanted[built])
+		built += 1
+	pending = _building or wanted.size() > built
 	# The meadow and sward share the build buffers (_buf, _card_bufs) with
 	# a fescue chunk still being built over frames, so they wait for it.
 	if not _building:
@@ -226,7 +269,7 @@ var _generation := 0  ## raised by setup(), so a build for the old hole is dropp
 func _build_in_frames(key: Vector2i) -> void:
 	_building = true
 	var gen := _generation
-	var meshes: Array[MultiMesh] = await _build(terrain, key, DENSITY[level], _crowns.get(key, PackedVector3Array()), UNDER_DENSITY[level], dress, BUILD_BUDGET_MS)
+	var meshes: Array[MultiMesh] = await _build(terrain, key, DENSITY[level], _crowns.get(key, PackedVector3Array()), UNDER_DENSITY[level], dress, FAST_BUDGET_MS if fast_build else BUILD_BUDGET_MS)
 	_building = false
 	if gen != _generation or _chunks.has(key) or not is_inside_tree():
 		return
@@ -542,6 +585,40 @@ static func _build(t: CourseTerrain, key: Vector2i, density: float, crowns: Pack
 				h = brush["height_m"] * rng.randf_range(1.0, 1.6)
 				w = h * rng.randf_range(1.0, 1.4)
 			_put(t, x, z, yaw, w, h, t.ground_color_at(x, z) * UNDER_SHADE, pick, -0.05, brush.get("uid", ""))
+	# Scrub stands on open deep rough (SCRUB_*), as dense as the understory.
+	rng.seed = hash(key) + 80
+	var cells := roundi(CHUNK / SCRUB_CELL)
+	for ci in cells * cells if found.has(Surface.Type.DEEP_ROUGH) and under_density > 0.0 else 0:
+		var cx := origin.x + (float(ci % cells) + rng.randf()) * SCRUB_CELL
+		var cz := origin.y + (floorf(float(ci) / cells) + rng.randf()) * SCRUB_CELL
+		var r := rng.randf_range(SCRUB_RADIUS.x, SCRUB_RADIUS.y)
+		var bracken := rng.randf() < SCRUB_BRACKEN
+		if rng.randf() >= SCRUB_SHARE or not _deep_all_round(t, cx, cz, SCRUB_CLEAR + r):
+			continue
+		var count := roundi(PI * r * r * SCRUB_DENSITY * under_density / UNDER_DENSITY[UNDER_DENSITY.size() - 1])
+		for i in count:
+			if budget_us > 0 and Time.get_ticks_usec() - start > budget_us:
+				await tree.process_frame
+				start = Time.get_ticks_usec()
+			# Denser in the middle, ragged at the edge.
+			var d := pow(rng.randf(), 0.7) * r * rng.randf_range(0.8, 1.2)
+			var ang := rng.randf() * TAU
+			var x := cx + cos(ang) * d
+			var z := cz + sin(ang) * d
+			var yaw := rng.randf() * TAU
+			var h := rng.randf_range(SCRUB_HEIGHT.x, SCRUB_HEIGHT.y) * lerpf(1.0, 0.6, d / r)
+			var w := h * rng.randf_range(UNDER_WIDTH.x, UNDER_WIDTH.y)
+			var pick := rng.randf()
+			if t.surface_at(x, z) != Surface.Type.DEEP_ROUGH or t.finish_at(x, z) != 0:
+				continue
+			var c := t.ground_color_at(x, z) * UNDER_SHADE
+			if bracken:
+				c = c.lerp(SCRUB_BRACKEN_COLOUR, 0.6)
+			var brush := card_for(cards, "woodland_edge", x, z)
+			if not brush.is_empty():
+				h = brush["height_m"] * rng.randf_range(0.8, 1.3) * lerpf(1.0, 0.6, d / r)
+				w = h * rng.randf_range(1.0, 1.4)
+			_put(t, x, z, yaw, w, h, c, pick, -0.05, brush.get("uid", ""))
 	var out: Array[MultiMesh] = []
 	if not _buf.is_empty():
 		out.append(_multimesh(_buf, _shared_mesh()))
@@ -552,6 +629,18 @@ static func _build(t: CourseTerrain, key: Vector2i, density: float, crowns: Pack
 	_buf = PackedFloat32Array()
 	_card_bufs = {}
 	return out
+
+
+## True when the ground at (x, z) and at eight points `reach` m round it is
+## all deep rough (a scrub stand's place: well out of play).
+static func _deep_all_round(t: CourseTerrain, x: float, z: float, reach: float) -> bool:
+	if t.surface_at(x, z) != Surface.Type.DEEP_ROUGH:
+		return false
+	for k in 8:
+		var a := k * TAU / 8.0
+		if t.surface_at(x + cos(a) * reach, z + sin(a) * reach) != Surface.Type.DEEP_ROUGH:
+			return false
+	return true
 
 
 ## The surfaces seen on a SCAN_STEP grid over the chunk and REED_REACH

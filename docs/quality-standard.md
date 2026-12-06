@@ -117,6 +117,24 @@ same rules:
 - **One light.** Sun, sky and fill come from Scenery for everything,
   people included; no object gets its own light rig.
 - **No haze.** The owner called the volumetric haze cheap (2026-11-24).
+- **Long grass keeps its clumps far off.** Uncut grass is tussocks a metre
+  or two across and wind-laid swathes, and those stay visible long after
+  single blades are gone. The ground under deep rough (and, more calmly,
+  plain rough) carries that texture past 40 m, and the far fescue tufts take
+  the same tone at their roots, so tufts and ground never part into dots
+  (`long_grass.gdshaderinc`, used by `terrain.gdshader` and
+  `fescue.gdshader`). Before, a hill of deep rough drew the same with or
+  without its fescue: smooth felt.
+- **Open ground is never an empty lawn.** Deep rough well clear of play
+  grows scrub stands (bramble, broom, bracken: `FescueField` SCRUB_*), as
+  real out-of-play hillsides do. Only where the ground is deep rough for
+  8 m all round, so they never crowd the edge of play.
+- **Every crown has a sunlit and a shaded side at every distance.** A tree
+  past its own shadow's reach (the lite level from 35 m) is shaded by how
+  much crown lies between each leaf and the sun, with lumps so each lobe
+  has its own light (`tree_leaves.gdshader` light(), CROWN_*). Without it
+  mid-distance crowns lit as flat green brush strokes. High and Ultra use
+  the full-size leaf atlas on the desktop.
 
 ## Feel
 

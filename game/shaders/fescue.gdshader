@@ -26,6 +26,7 @@ uniform vec3 warmth = vec3(1.04, 1.0, 0.9);
 global uniform vec2 wind_vector;
 
 #include "res://shaders/ground_shade.gdshaderinc"
+#include "res://shaders/long_grass.gdshaderinc"
 
 varying vec3 base_color;
 varying vec2 root_xz;
@@ -115,7 +116,12 @@ void fragment() {
 	float gold = smoothstep(0.0, 0.06, base_color.r - base_color.g);
 	vec3 bank = mix(base_color, far_bank, 0.85 * (1.0 - gold));
 	vec3 hue = bank / max(dot(bank, vec3(0.2126, 0.7152, 0.0722)), 0.001);
-	c = mix(c, hue * luma_c * far_gain * mix(0.9, 1.1, v), distant);
+	// Its brightness follows the long grass's clumps and swathes at its
+	// root, the same tone the ground between the tufts carries
+	// (long_grass.gdshaderinc): with the old even +-10% a far hill of
+	// fescue drew exactly as the bare ground did, smooth felt.
+	vec3 tone = long_grass_tone(root_xz, 0.0) * mix(0.94, 1.06, v);
+	c = mix(c, hue * luma_c * far_gain * tone, distant);
 	// A bank of long grass is dark inside: the blades shade each other, so
 	// only the upper blades and seed heads catch the sun.
 	c *= mix(mix(0.6, 1.15, smoothstep(0.0, 0.85, height_up)), mix(0.8, 1.15, height_up), distant);

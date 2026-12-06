@@ -18,6 +18,7 @@ uniform float bump = 0.35; // strength of the close-up normal detail
 #include "res://shaders/turf_tone.gdshaderinc"
 #include "res://shaders/mow_sheen.gdshaderinc"
 #include "res://shaders/rock_strata.gdshaderinc"
+#include "res://shaders/long_grass.gdshaderinc"
 
 uniform bool textured = false;
 uniform sampler2D grass_albedo : source_color, filter_linear_mipmap, repeat_enable;
@@ -169,6 +170,14 @@ float native_at(vec2 p, float up) {
 }
 uniform vec3 native_ground = vec3(0.24, 0.19, 0.09); // linear straw
 uniform float native_ground_strength = 0.65;
+// Long grass's far texture (long_grass.gdshaderinc) on the deep rough, and
+// the plain rough's share of it (cut shorter, so calmer). Scaled by the
+// biome's wild grass (DesignedTerrain): none on snow or desert ground.
+uniform float long_grass = 1.0;
+const float LONG_GRASS_ROUGH = 0.35;
+// Where it comes in (m): nearer, the photo texture and the 3D tufts are
+// the texture.
+const vec2 LONG_GRASS_FROM = vec2(14.0, 40.0);
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -490,6 +499,14 @@ void fragment() {
 	straw = mix(straw, straw * vec3(0.82, 0.9, 0.72), smoothstep(0.35, 0.75, value_noise(p * 0.13 + vec2(9.2, 4.4))));
 	float through = mix(0.55, 1.0, smoothstep(0.3, 0.7, clump));
 	col = mix(col, straw, deep_rough * (1.0 - bare) * native_at(p, ground_up) * native_ground_strength * drift_near * through);
+	// Uncut grass keeps its clumps and swathes out to the horizon
+	// (long_grass.gdshaderinc), so a hill of deep rough is a mottled pile,
+	// not felt; the far fescue tufts carry the same tone.
+	float lg_share = (deep_rough + LONG_GRASS_ROUGH * max(clamp(w_rough_in, 0.0, 1.0) - deep_rough, 0.0))
+		* (1.0 - cut) * (1.0 - clamp(bare, 0.0, 1.0)) * long_grass
+		* smoothstep(LONG_GRASS_FROM.x, LONG_GRASS_FROM.y, length(from_eye));
+	float pixel_m = max(length(p_dx), length(p_dy));
+	col *= mix(vec3(1.0), long_grass_tone(p, pixel_m), lg_share);
 	// Close-cut turf: dense, fine blades, a touch cooler, and smoother.
 	col *= mix(vec3(1.0), vec3(0.97, 1.0, 0.98), cut);
 	// Grass is matt: a mown blade has a faint sheen, but a sward of them

@@ -21,6 +21,8 @@ const VIEWS: Array[String] = ["tee", "down", "fairway", "green", "trees", "golfe
 ## anti-aliasing, the grass and the trees' levels of detail settle over
 ## the first frames after a camera cut.
 const SETTLE_FRAMES := 14
+## The longest a view waits for its grass and fescue to finish building.
+const GROW_WAIT_MS := 240000
 ## Each view's width in the browser's sheet (the desktop keeps full size).
 const SHEET_CELL_WIDTH := 1280
 
@@ -45,6 +47,17 @@ func run(game: GolfRound, out_dir := "") -> PackedStringArray:
 	for v in VIEWS:
 		set_view(game, v)
 		for i in SETTLE_FRAMES:
+			await get_tree().process_frame
+		# The grass and fescue round the new view build a few milliseconds
+		# a frame; on a slow renderer (the cloud's, a few frames a second)
+		# the frame was taken long before they had grown. Wait for them,
+		# up to GROW_WAIT_MS.
+		var grow_start := Time.get_ticks_msec()
+		FescueField.fast_build = true
+		while _growing(game) and Time.get_ticks_msec() - grow_start < GROW_WAIT_MS:
+			await get_tree().process_frame
+		FescueField.fast_build = false
+		for i in 3:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
@@ -101,6 +114,11 @@ static func along_route(hole: HoleData, d: float) -> Array:
 			return [pts[i] + seg / n * minf(left, n), seg / n]
 		left -= n
 	return [pts[0], Vector2(0, 1)]
+
+
+## True while the grass or fescue round the camera is still being built.
+static func _growing(game: GolfRound) -> bool:
+	return (game.grass != null and game.grass.pending) or (game.fescue != null and game.fescue.pending)
 
 
 ## Points `game`'s camera at view `v` (one of VIEWS) of its current hole.

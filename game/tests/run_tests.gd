@@ -8198,6 +8198,19 @@ func _test_one_hole_polish() -> void:
 			reach = maxf(reach, Vector2(sbuf[i * 16 + 3] - 10.0, sbuf[i * 16 + 11] - 20.0).length())
 		_check(skirt != null and skirt.instance_count >= 20 and reach <= 0.8 + FescueField.SKIRT_OUT + 0.01, "a boulder stands in a skirt of long grass (%d tufts, out to %.1f m)" % [skirt.instance_count if skirt != null else 0, reach])
 		_check(FescueField.skirt(FlatTerrain.new(Surface.Type.FAIRWAY), bases, 5) == null, "no skirt on a fairway")
+		# Open deep rough grows scrub stands; nothing that isn't deep rough
+		# all round counts as their place.
+		var deep := FlatTerrain.new(Surface.Type.DEEP_ROUGH)
+		var with_scrub := 0
+		var without := 0
+		for k in 9:
+			var key := Vector2i(k % 3, int(k / 3.0))
+			for m in FescueField.build_chunk(deep, key, 0.2, PackedVector3Array(), 1.1):
+				with_scrub += m.instance_count
+			for m in FescueField.build_chunk(deep, key, 0.2, PackedVector3Array(), 0.0):
+				without += m.instance_count
+		_check(with_scrub > without + 50, "open deep rough grows scrub stands (%d tufts more)" % (with_scrub - without))
+		_check(FescueField._deep_all_round(deep, 0.0, 0.0, 10.0) and not FescueField._deep_all_round(FlatTerrain.new(Surface.Type.ROUGH), 0.0, 0.0, 10.0), "scrub only well inside the deep rough")
 	# Look check's fairway view follows the route round a dogleg.
 	var dog := HoleData.new()
 	dog.tee = Vector3.ZERO

@@ -130,6 +130,25 @@ bool sun_gap(vec3 w, vec3 right, vec3 up, float sway) {
 // many times the grown card repeats it each way (0 or 1: no repeat).
 varying vec4 card_rect;
 varying float card_tiles;
+// Crown self-shade (see light()): the leaf's place in its crown as a unit
+// ball (camera space: the card's out-from-the-middle normal times how far
+// out it sits), how strongly the analytic shade applies here, and a lumpy
+// offset so lobes of the crown each have a sunlit and a shaded side.
+varying vec3 crown_rel;
+varying float self_shade;
+varying float crown_lump;
+// Sun through a broadleaf crown: how fast it dies out (per crown radius
+// of leaves crossed) and the least it keeps. A tree with no sun shadow of
+// its own (the lite level from TreeFactory.LITE_DISTANCE, 35 m, to the
+// impostors) was lit only by the soft wrap round its crown, so every leaf
+// card took nearly one light and mid-distance crowns read as flat green
+// brush strokes, below Ultra most of all, where that band starts nearer
+// the camera's usual frame. Near trees cast real shadows into their own
+// leaves; they keep a little of this so the switch doesn't show.
+const float CROWN_ABSORB = 1.15;
+const float CROWN_FLOOR = 0.14;
+const float SELF_SHADE_NEAR = 0.35;
+const float CROWN_LUMP = 0.55;
 
 void vertex() {
 	info = COLOR;
@@ -138,6 +157,11 @@ void vertex() {
 	crown_up = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 	tint = bake ? vec3(1.0) : crown_tint(MODEL_MATRIX[3].xyz);
 	float cam_d = distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+	crown_rel = normalize(MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz * clamp(COLOR.g, 0.0, 1.0);
+	float lite_from = tree_lite_distance > 0.0 ? tree_lite_distance : 35.0;
+	self_shade = needles || bake ? 0.0 : mix(SELF_SHADE_NEAR, 1.0, smoothstep(lite_from * 0.9, lite_from * 1.1, cam_d));
+	vec3 wv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	crown_lump = (value_noise(wv.xz * 0.55 + vec2(wv.y * 0.4, 3.1)) - 0.5) * 2.0 * CROWN_LUMP;
 	lod_span = instanced ? tree_lod_band(cam_d, band) : vec2(1.0, 0.0);
 	if (tree_lod_hidden(lod_span)) {
 		VERTEX = vec3(0.0);
@@ -436,5 +460,14 @@ void light() {
 	// behind them, over a broad cone (a whole backlit crown edge lights up).
 	float through = pow(clamp(dot(-VIEW, LIGHT), 0.0, 1.0), 2.0) * 0.7 + clamp(-ndl, 0.0, 1.0) * 0.25;
 	vec3 glow = vec3(0.95, 1.05, 0.85);
-	DIFFUSE_LIGHT += (wrap + through * glow) * ATTENUATION * LIGHT_COLOR / PI;
+	// Crown self-shade from the sun (directional light only): how much
+	// crown lies between this leaf and the sun, for a unit ball crown,
+	// made lumpy, and the light that gets through it.
+	float crown = 1.0;
+	if (LIGHT_IS_DIRECTIONAL && self_shade > 0.0) {
+		float b = dot(crown_rel, LIGHT);
+		float t = max(-b + sqrt(max(b * b - dot(crown_rel, crown_rel) + 1.0, 0.0)) + crown_lump, 0.0);
+		crown = mix(1.0, mix(CROWN_FLOOR, 1.0, exp(-CROWN_ABSORB * t)), self_shade);
+	}
+	DIFFUSE_LIGHT += (wrap * crown + through * glow * mix(1.0, crown, 0.5)) * ATTENUATION * LIGHT_COLOR / PI;
 }
