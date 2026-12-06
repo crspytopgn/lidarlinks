@@ -45,9 +45,18 @@ const GAP_CUT := 0.56
 ## 2K25's crowns beside our solid ones, round 6). From HOLE_FROM of the
 ## radius out, clusters where a finer lobe noise (cells of HOLE_M) passes
 ## HOLE_CUT are dropped: about 15% more of the outer crown.
-const HOLE_M := 0.75
-const HOLE_FROM := 0.55
-const HOLE_CUT := 0.66
+const HOLE_M := 1.1
+const HOLE_FROM := 0.45
+const HOLE_CUT := 0.62
+## A lacy edge: a real crown's outermost sprigs stand apart against the
+## sky; ours were a solid rind (most of a scan's clusters lie at or past
+## the crown radius: red oak's median is 1.0, its 90th percentile 1.21).
+## Past EDGE_FROM of the radius, sprigs (cells of EDGE_M) are dropped, more
+## the further out, up to EDGE_THIN of them at EDGE_TO (round 7).
+const EDGE_M := 0.4
+const EDGE_FROM := 1.0
+const EDGE_TO := 1.4
+const EDGE_THIN := 0.65
 
 ## Tree name -> Poly Haven asset (the textures' prefix).
 const ASSETS := {
@@ -175,6 +184,8 @@ static func build(name: String, mirror: bool, lite := false, gaps := true) -> Ar
 		if kind != 2 and gaps and out > GAP_FROM and lobe_noise(p / LOBE_M) > GAP_CUT:
 			continue
 		if kind != 2 and gaps and out > HOLE_FROM and lobe_noise(p / HOLE_M + Vector3(17.3, 5.1, 9.7)) > HOLE_CUT:
+			continue
+		if kind != 2 and gaps and _lattice((p / EDGE_M).floor()) < EDGE_THIN * clampf((rel.length() - EDGE_FROM) / (EDGE_TO - EDGE_FROM), 0.0, 1.0):
 			continue
 		var n := (rel / crown_r).normalized() if rel.length_squared() > 1e-6 else Vector3.UP
 		var sway := clampf(out * 0.6 + p.y / top * 0.6, 0.0, 1.0)

@@ -28,7 +28,7 @@ var _colors := {
 	Surface.Type.GREEN: Color(0.32, 0.55, 0.23),
 	Surface.Type.ROUGH: Color(0.22, 0.38, 0.14),
 	Surface.Type.DEEP_ROUGH: Color(0.19, 0.31, 0.12),
-	Surface.Type.SAND: Color(0.78, 0.72, 0.55),
+	Surface.Type.SAND: Color(0.74, 0.72, 0.65),
 	Surface.Type.WATER: Color(0.12, 0.25, 0.35),
 	Surface.Type.OUT_OF_BOUNDS: Color(0.13, 0.27, 0.10),
 }

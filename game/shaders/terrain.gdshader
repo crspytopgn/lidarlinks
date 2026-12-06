@@ -51,7 +51,7 @@ uniform float stripe_metres = 7.0; // width of one mowing stripe
 uniform float stripe_strength = 0.07;
 // The sand colour the mesh uses (sRGB), to undo its blend into the grass:
 // the bunker edge is drawn crisp from the sand weight instead.
-uniform vec3 sand_vertex = vec3(0.78, 0.72, 0.55);
+uniform vec3 sand_vertex = vec3(0.74, 0.72, 0.65);
 
 // Splat map (designed and real courses, DesignedTerrain): the surface
 // raster itself, one Surface.Type per texel (R8), so each surface's edge is
@@ -178,6 +178,11 @@ const float LONG_GRASS_ROUGH = 0.35;
 // Mown turf's brightest blades against the lawn scan's mean (the
 // textured branch clips the rest: no straw on a fairway).
 const float MOWN_CLIP = 1.08;
+// Bunker sand is washed silica, pale and nearly neutral (2K25 and tour
+// photos: saturation about 0.1), but the sand scan is a tan beach. Keep
+// this share of the scan's colour in bunkers; bare ground (desert, snow),
+// drawn with the same scan under its own tint, keeps all of it.
+const float BUNKER_SAND_KEEP = 0.35;
 // Where it comes in (m): nearer, the photo texture and the 3D tufts are
 // the texture.
 const vec2 LONG_GRASS_FROM = vec2(14.0, 40.0);
@@ -573,17 +578,21 @@ void fragment() {
 			r = two_scale_grad(rough_albedo, uv, uv_dx, uv_dy).rgb;
 			rn = two_scale_grad(rough_normal, uv, uv_dx, uv_dy).rgb;
 		}
+		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 		vec3 s = sand_mean;
 		vec3 sn = vec3(0.5, 0.5, 1.0);
+		vec3 s_mean = sand_mean;
 		if (w_sand > 0.0) {
 			s = two_scale_grad(sand_albedo, uv, uv_dx, uv_dy).rgb;
 			sn = two_scale_grad(sand_normal, uv, uv_dx, uv_dy).rgb;
+			float wash = (1.0 - BUNKER_SAND_KEEP) * sand / w_sand;
+			s = mix(s, vec3(dot(s, LUMA)), wash);
+			s_mean = mix(sand_mean, vec3(dot(sand_mean, LUMA)), wash);
 		}
 		vec3 detail = w_grass * g / max(grass_mean, vec3(0.02)) + w_rough * r / max(rough_mean, vec3(0.02))
-			+ w_sand * s / max(sand_mean, vec3(0.02));
+			+ w_sand * s / max(s_mean, vec3(0.02));
 		vec3 photo = w_grass * g + w_rough * r + w_sand * s;
-		vec3 photo_mean = w_grass * grass_mean + w_rough * rough_mean + w_sand * sand_mean;
-		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+		vec3 photo_mean = w_grass * grass_mean + w_rough * rough_mean + w_sand * s_mean;
 		vec3 photo_toned = photo * dot(col, LUMA) / max(dot(photo_mean, LUMA), 0.02);
 		// Far away the texture only adds noise and shows its repeat.
 		float strength = texture_strength * mix(0.35, 1.0, 1.0 - smoothstep(40.0, 250.0, length(VERTEX))) * (1.0 - 0.4 * cut);

@@ -83,7 +83,7 @@ static var COLORS := [
 	Color(0.32, 0.55, 0.23),  # green
 	Color(0.22, 0.38, 0.14),  # rough
 	Color(0.19, 0.31, 0.12),  # deep rough
-	Color(0.78, 0.72, 0.55),  # sand
+	Color(0.74, 0.72, 0.65),  # sand
 	Color(0.12, 0.25, 0.35),  # water
 	Color(0.13, 0.27, 0.10),  # out of bounds
 ]
