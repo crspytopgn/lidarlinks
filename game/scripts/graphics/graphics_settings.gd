@@ -193,6 +193,10 @@ var auto_look := true
 ## or FrameWatch's last step): no 3D grass, the course's own trees, a lower
 ## 3D resolution and no moving cloud shade or swaying leaves.
 var lean := false
+## FrameWatch stepped this device's look down once and it ran no faster
+## (a frame-rate cap: iOS Low Power Mode holds Safari at 30 frames a
+## second whatever is drawn), so it put the look back and stops watching.
+var frame_capped := false
 var lighting: int = Lighting.CLASSIC
 var upscaler: int = Upscaler.OFF
 var dynamic_res := 0  ## index into DYNAMIC_FPS
@@ -260,6 +264,13 @@ static func detect_lean() -> bool:
 ## quality, denser grass and 3D trees further out (WebDevice.tier()).
 static func web_capable() -> bool:
 	return OS.has_feature("web") and web_tier() == WebDevice.Tier.HIGH
+
+
+## Whether this browser's graphics chip is one the higher tier runs well
+## on, phone or not (WebDevice.good_chip): an iPhone's chip is, though the
+## phone itself is held to the middle tier for its screen and heat.
+static func web_good_chip() -> bool:
+	return OS.has_feature("web") and WebDevice.good_chip(OS.has_feature("web_android") or OS.has_feature("web_ios"), OS.has_feature("web_ios"))
 
 
 ## The browser build's tier for this device (WebDevice.Tier).
@@ -442,6 +453,7 @@ static func _load_saved(path: String) -> GraphicsSettings:
 		return s
 	s.auto_look = bool(cfg.get_value(SECTION, "auto_look", s.auto_look))
 	s.lean = bool(cfg.get_value(SECTION, "lean", s.lean))
+	s.frame_capped = bool(cfg.get_value(SECTION, "frame_capped", s.frame_capped))
 	if not cfg.has_section_key(SECTION, "look"):
 		# First run, or settings from before the looks: pick for the device.
 		s.auto_look = true
@@ -468,10 +480,19 @@ static func _load_saved(path: String) -> GraphicsSettings:
 		s.lean = detect_lean()
 		s.apply_look(detect_look())
 		return s
-	if s.auto_look and s.lean and web_capable() and not detect_lean():
-		# A browser on a capable chip (an Apple M chip, a desktop card)
-		# that FrameWatch once stepped to the lean form, before it stopped
-		# doing that there (FrameWatch.next_look): back to its own look.
+	if s.auto_look and OS.has_feature("web") and not cfg.has_section_key(SECTION, "frame_capped"):
+		# Saved before FrameWatch undid steps that didn't help: a phone
+		# held at 30 frames a second (Low Power Mode) was stepped all the
+		# way down and kept there. Start once more from this device's own
+		# look; the watch now puts back a step that runs no faster.
+		s.lean = detect_lean()
+		s.apply_look(detect_look())
+		return s
+	if s.auto_look and s.lean and web_good_chip() and not detect_lean():
+		# A browser on a capable chip (an Apple chip, iPhones included, a
+		# desktop card) that FrameWatch once stepped to the lean form,
+		# before it stopped doing that there (FrameWatch.next_look): back
+		# to its own look.
 		s.lean = false
 		s.apply_look(detect_look())
 		return s
@@ -540,7 +561,7 @@ func save(path := PATH) -> void:
 	cfg.set_value(SECTION, "look_version", LOOK_VERSION)
 	if OS.has_feature("web"):
 		cfg.set_value(SECTION, "web_tier", web_tier())
-	for key in ["look", "auto_look", "lean", "lighting", "upscaler", "dynamic_res", "sharpen", "bloom", "vignette", "grain", "grade", "ssao", "dof", "grass", "foliage_wind", "cloud_shadows", "terrain_occlusion", "trees"]:
+	for key in ["look", "auto_look", "lean", "frame_capped", "lighting", "upscaler", "dynamic_res", "sharpen", "bloom", "vignette", "grain", "grade", "ssao", "dof", "grass", "foliage_wind", "cloud_shadows", "terrain_occlusion", "trees"]:
 		cfg.set_value(SECTION, key, get(key))
 	var err := cfg.save(path)
 	if err != OK:

@@ -64,6 +64,12 @@ first hole's own steps ("Hole: ground", "Hole: gallery", ...). Open the
 game with `?loadtimes` on the address (https://crspytopgn.github.io/lidarlinks/?loadtimes)
 or `--load-times` and the summary also shows on screen as the round starts,
 so a slow load on a phone or tablet can be read off without a console.
+The same switch puts a live device line in the corner of the round
+(`DeviceReport`): frames a second and the worst frame of the last two
+seconds, the 3D resolution, the look (and whether the game picked it or
+stepped it down), the web tier and chip, and which golfer is drawn (3D,
+the filmed 2D prototype, or a disc golfer). One screenshot from a phone
+then says what it is running.
 
 Measured 2026-12-05 in headless Chromium (software graphics, so the
 graphics and crowd parts read far too high; the rest is CPU): reading the

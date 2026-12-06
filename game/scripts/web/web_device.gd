@@ -117,6 +117,14 @@ static func tier(mobile: bool, ios: bool) -> int:
 	return t
 
 
+## Whether the chip alone, before a phone is held to the middle tier,
+## earns the top tier: FrameWatch never takes such a device to the lean
+## form, as its slow frames are a slow start or a frame-rate cap, not
+## the chip.
+static func good_chip(mobile: bool, ios: bool) -> bool:
+	return _chip_tier(mobile, ios) == Tier.HIGH
+
+
 ## A phone, not a tablet: a touch device whose screen's short side is
 ## under PHONE_CSS_PX CSS pixels (phones are about 360 to 440, the smallest
 ## iPad 744). False when the page didn't say.
