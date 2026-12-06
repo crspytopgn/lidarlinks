@@ -152,6 +152,24 @@ How a shot sounds and moves is half of what makes it premium:
 - **Camera:** see `RoundCamera` and `ShotDirector`; the follow camera
   settles low behind the ball after the first bounce.
 
+## Roll-out
+
+`hole_audit.gd` takes a course path as its fifth argument
+(`res://assets/courses/red_spire.olc`), so the same views check every
+course. Round 5 (2026-12-06) rendered hole 2 of every built-in course in
+Forward+ and Kettle Hollow in Compatibility (the browser's renderer), and
+fixed what was wrong everywhere rather than per course:
+
+| Course / renderer | Found | Rule now |
+|---|---|---|
+| Kettle Hollow, Forward+ | hills as felt in every cloud audit | Look check waits for grass and fescue to grow; long grass keeps its clumps |
+| Red Spire, Vermilion Ridge | far ranges as smooth painted cones | `landscape.gdshader` ravines and spurs at mountain scale |
+| Kettle Hollow, Compatibility | lime crowns, orange fescue blobs | leaf and fescue saturation lowered for Compatibility |
+| Glacier Crown, Ember Coast | nothing new at this level | |
+
+Real-course builder courses follow the same shaders (DesignedTerrain);
+the builder threads check them against photos of the real course.
+
 ## Device test plan
 
 The cloud cannot see an iPhone's Safari or an Intel laptop's driver.
