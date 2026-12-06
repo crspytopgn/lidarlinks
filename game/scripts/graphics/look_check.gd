@@ -116,6 +116,18 @@ static func along_route(hole: HoleData, d: float) -> Array:
 	return [pts[0], Vector2(0, 1)]
 
 
+## The fairway point nearest `p` across the hole (along `across`, out to
+## 40 m either way), so the fairway view stands on mown turf; `p` itself
+## when there is none.
+static func _nearest_fairway(t: CourseTerrain, p: Vector2, across: Vector2) -> Vector2:
+	for k in 81:
+		var off := floorf((k + 1) * 0.5) * (1.0 if k % 2 == 1 else -1.0)
+		var q := p + across * off
+		if t.surface_at(q.x, q.y) == Surface.Type.FAIRWAY and t.surface_at(q.x + across.x * 3.0, q.y + across.y * 3.0) == Surface.Type.FAIRWAY:
+			return q
+	return p
+
+
 ## True while the grass or fescue round the camera is still being built.
 static func _growing(game: GolfRound) -> bool:
 	return (game.grass != null and game.grass.pending) or (game.fescue != null and game.fescue.pending)
@@ -141,7 +153,10 @@ static func set_view(game: GolfRound, v: String) -> void:
 			var at := along_route(game.hole, 150.0)
 			var fd := Vector3(at[1].x, 0.0, at[1].y)
 			var fs := fd.cross(Vector3.UP)
-			var m: Vector3 = ground.call(Vector3(at[0].x, 0.0, at[0].y))
+			# On the fairway itself: a route point can sit in the rough
+			# beside it (Kettle Hollow's 2nd put the view in the rough).
+			var on := _nearest_fairway(t, at[0], Vector2(fs.x, fs.z))
+			var m: Vector3 = ground.call(Vector3(on.x, 0.0, on.y))
 			game.camera.look_from(m + fs * 3.0 + Vector3.UP * 1.6, ground.call(m + fd * 8.0 + fs * 1.0))
 		"green":
 			game.camera.look_from(ground.call(pin - dir * 25.0) + Vector3.UP * 1.7, pin)
