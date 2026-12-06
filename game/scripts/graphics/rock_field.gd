@@ -116,7 +116,7 @@ static func setting_of(course: CourseData) -> FreeAmbience.Setting:
 
 
 ## The rocks for `hole` at a quality level, or null when there are none.
-static func build(hole: HoleData, quality: int, setting := FreeAmbience.Setting.PARKLAND) -> RockField:
+static func build(hole: HoleData, quality: int, setting := FreeAmbience.Setting.PARKLAND, grass := true) -> RockField:
 	var density: float = DENSITY_BY_QUALITY[clampi(quality, 0, DENSITY_BY_QUALITY.size() - 1)]
 	if density <= 0.0 or not available():
 		return null
@@ -133,6 +133,7 @@ static func build(hole: HoleData, quality: int, setting := FreeAmbience.Setting.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hole.number * 104729 + 7
 	var per_rock := {}  # id -> Array[Transform3D]
+	var bases := PackedVector3Array()  # (x, z, radius) of each, for its grass skirt
 	for s: Array in spots:
 		var kinds: Array = s[1]
 		var pick: Array = []
@@ -160,6 +161,7 @@ static func build(hole: HoleData, quality: int, setting := FreeAmbience.Setting.
 			if not per_rock.has(rock["id"]):
 				per_rock[rock["id"]] = []
 			per_rock[rock["id"]].append(Transform3D(b.scaled(Vector3.ONE * scale), at))
+			bases.append(Vector3(at.x, at.z, maxf(float(size[0]), float(size[2])) * 0.5 * scale))
 	for id: String in per_rock:
 		var m := mesh(id)
 		if m == null:
@@ -175,6 +177,16 @@ static func build(hole: HoleData, quality: int, setting := FreeAmbience.Setting.
 		mmi.material_override = material(id)
 		mmi.visibility_range_end = 450.0
 		field.add_child(mmi)
+	# Long grass round their feet (FescueField.skirt), with the grass on.
+	var skirt := FescueField.skirt(hole.terrain, bases, hole.number * 3571 + 1) if grass else null
+	if skirt != null:
+		var tufts := MultiMeshInstance3D.new()
+		tufts.name = "Skirts"
+		tufts.multimesh = skirt
+		tufts.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tufts.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		tufts.visibility_range_end = 220.0
+		field.add_child(tufts)
 	return field
 
 

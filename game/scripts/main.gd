@@ -1029,7 +1029,7 @@ func start_hole(index: int) -> void:
 		# The course's furniture: tee sign, ball washer, bench, bunker rakes.
 		hole_root.add_child(CourseProps.build(hole, _first_leg(), CourseProps.RAKES_BY_QUALITY[graphics.quality], course.course_name))
 		# Photoscanned boulders on the banks and in the woods (private pack).
-		var rocks := RockField.build(hole, graphics.quality, RockField.setting_of(course))
+		var rocks := RockField.build(hole, graphics.quality, RockField.setting_of(course), graphics.grass > 0)
 		if rocks != null:
 			hole_root.add_child(rocks)
 		# The course's field walls, where the map has them.

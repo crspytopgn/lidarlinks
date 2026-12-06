@@ -8169,6 +8169,16 @@ func _test_strike_centred() -> void:
 ## The one-hole 2K25 pass: the course's sound stage, the club's swish,
 ## the gallery's clothes and the lite tree cards' real-size leaves.
 func _test_one_hole_polish() -> void:
+	# Boulders stand in a skirt of long grass on the rough, none on a fairway.
+	if FescueField.available():
+		var bases := PackedVector3Array([Vector3(10, 20, 0.8)])
+		var skirt := FescueField.skirt(FlatTerrain.new(Surface.Type.DEEP_ROUGH), bases, 5)
+		var sbuf: PackedFloat32Array = skirt.get_meta("buffer") if skirt != null else PackedFloat32Array()
+		var reach := 0.0
+		for i in sbuf.size() / 16:
+			reach = maxf(reach, Vector2(sbuf[i * 16 + 3] - 10.0, sbuf[i * 16 + 11] - 20.0).length())
+		_check(skirt != null and skirt.instance_count >= 20 and reach <= 0.8 + FescueField.SKIRT_OUT + 0.01, "a boulder stands in a skirt of long grass (%d tufts, out to %.1f m)" % [skirt.instance_count if skirt != null else 0, reach])
+		_check(FescueField.skirt(FlatTerrain.new(Surface.Type.FAIRWAY), bases, 5) == null, "no skirt on a fairway")
 	# Look check's fairway view follows the route round a dogleg.
 	var dog := HoleData.new()
 	dog.tee = Vector3.ZERO
