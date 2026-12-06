@@ -97,6 +97,19 @@ var _putt_from := Vector3.INF
 var _putt_start := Vector3.ZERO
 
 
+## Once the ball has stopped: a ball still a speck 7 m or more away in a
+## field of grass told the player nothing (one-hole 2K25 pass, round 4).
+## The camera stays where it is, as TV's does, and zooms in on the lie,
+## about REST_FRAME_M of picture height round the ball; when it stopped
+## within REST_PIN_M of the hole with the flag in front of the camera, it
+## turns and widens to hold ball and flag together, REST_PIN_ROOM times
+## the angle between them. (Craning round behind the ball towards the
+## hole was tried: by the ropes it backed into the gallery.)
+const REST_FRAME_M := 2.0
+const REST_PIN_M := 35.0
+const REST_PIN_ROOM := 1.5
+const REST_FLAG_UP := 1.2
+
 ## Plans the cameras for `shot`. `behind` is where the camera stood at
 ## address; `putting` keeps a single low tracking camera.
 static func plan(shot: ShotResult, pin: Vector3, terrain: CourseTerrain, behind: Vector3, putting: bool, variant: int, blockers: ObstacleField = null, follow_ball := false) -> ShotDirector:
@@ -291,7 +304,26 @@ func _clear_of_golfer(p: Vector3) -> Vector3:
 	return _above(Vector3(g.x + off.x, p.y, g.z + off.y))
 
 
-## Which cut is live at `t`.
+## The framing once the ball has stopped, from a camera at `pos`, within
+## `min_fov`..`base_fov` degrees: [look, fov], or [] for a putt (its
+## camera already holds the ball and the hole) or a ball under the lens.
+func rest_framing(pos: Vector3, ball: Vector3, base_fov: float, min_fov: float) -> Array:
+	if cut_cams.is_empty() or cut_cams[maxi(_cut, 0)] == Cam.PUTT:
+		return []
+	var dist := pos.distance_to(ball)
+	if dist < 0.5:
+		return []
+	if _flat(ball, _pin) < REST_PIN_M:
+		var a := (ball - pos) / dist
+		var b := (_pin + Vector3.UP * REST_FLAG_UP - pos).normalized()
+		var apart := rad_to_deg(a.angle_to(b))
+		if apart * REST_PIN_ROOM <= base_fov:
+			return [pos + (a + b).normalized() * dist, clampf(apart * REST_PIN_ROOM, min_fov, base_fov)]
+	var fov := rad_to_deg(2.0 * atan(REST_FRAME_M * 0.5 / dist))
+	return [ball, clampf(fov, min_fov, base_fov)]
+
+
+## Which cut is live at `t`.## Which cut is live at `t`.
 func cut_index(t: float) -> int:
 	var i := 0
 	while i + 1 < cut_times.size() and t >= cut_times[i + 1]:

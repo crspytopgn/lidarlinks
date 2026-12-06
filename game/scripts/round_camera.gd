@@ -123,6 +123,10 @@ const ZOOM_FRAME_M := 26.0
 const ZOOM_MIN_SHARE := 0.3
 const ZOOM_MIN_FOV := 9.0
 const ZOOM_RATE := 2.5
+## Seconds after the ball stops before the rest framing (ShotDirector.
+## rest_framing) takes over, so the roll's last moment reads first.
+const REST_DELAY_S := 0.5
+var _rest_s := 0.0
 var _operator_t := 0.0
 var _operator_pan := 0.0  ## 0 resting to 1 panning, eased so the drift never jumps
 
@@ -307,6 +311,7 @@ static func _angle_below(from: Vector3, to: Vector3) -> float:
 func follow(shot: ShotResult, pin := Vector3.ZERO, putting := false, variant := -1) -> void:
 	_outro = false
 	_shot = shot
+	_rest_s = 0.0
 	_cut_to_landing = false
 	_landing_time = -1.0
 	end_flyover()
@@ -339,15 +344,23 @@ func update(delta: float, t: float, ball: Vector3) -> void:
 	if _shot != null and director != null:
 		var pose := director.step(t, ball, position, delta)
 		position = pose[0]
+		_rest_s = _rest_s + delta if struck and t >= _shot.time_s else 0.0
+		var rest := []
+		if base_fov > 0.0 and _rest_s > REST_DELAY_S:
+			rest = director.rest_framing(position, ball, base_fov, ZOOM_MIN_FOV)
 		if struck:
 			_look = pose[1]
-			if director.follows(t):
+			if not rest.is_empty():
+				_look = rest[0]
+			elif director.follows(t):
 				_look = cap_look_up(position, _look, deg_to_rad(fov) * 0.5 * FOLLOW_MAX_TILT)
 			if pose[2]:
 				_look_now = _look
 		if base_fov > 0.0:
 			var want := base_fov
-			if struck and director.standing(t):
+			if not rest.is_empty():
+				want = rest[1]
+			elif struck and director.standing(t):
 				want = zoom_fov(base_fov, position.distance_to(ball))
 			fov = want if pose[2] else lerpf(fov, want, 1.0 - exp(-delta * ZOOM_RATE))
 	elif _shot != null and struck:
