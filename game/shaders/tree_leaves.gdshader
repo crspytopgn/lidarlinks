@@ -47,6 +47,9 @@ uniform vec2 leaf_grid = vec2(3.0, 2.0); // leaves in the leaf texture
 uniform float leaf_cells = 7.0;
 uniform vec3 leaf_tint = vec3(0.54, 0.64, 0.4);
 uniform float fill = 0.12; // TreeFactory raises it for Compatibility
+// The leaves' saturation (TreeFactory lowers it for Compatibility, whose
+// plainer tonemap drew browser crowns lime green).
+uniform float saturation = 1.0;
 // Sky light coming through the leaves (Forward+ only, set by TreeFactory):
 // in shade a real crown stays green, as the leaves pass on yellow-green
 // light, where sky ambient alone turned it blue-grey.
@@ -388,6 +391,7 @@ void fragment() {
 	// (with the outline fix above) from 19/-9/14 to about 28/-12/19.
 	col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.7) * vec3(1.05, 1.13, 1.32);
 	col *= tint;
+	col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, saturation);
 	// Inner leaves sit in the crown's own shade.
 	col *= core ? (needles ? 1.0 : 0.62) : mix(inner_shade, 1.0, info.g * info.g);
 	col *= 1.0 - underside_shade * (1.0 - smoothstep(-0.75, 0.55, crown_up)) * (core ? 0.5 : 1.0);

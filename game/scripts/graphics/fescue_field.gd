@@ -150,6 +150,9 @@ const NORMAL_LEAN := 0.01
 ## A far tuft's brightness against a near one's (shaders/fescue.gdshader
 ## far_gain), per renderer.
 const FAR_GAIN_COMPAT := 1.2
+## The tufts' saturation in Compatibility (the browser): golden drifts on
+## the hills drew as bright orange blobs there (round 5 browser check).
+const COMPAT_SATURATION := 0.68
 const FAR_GAIN_FORWARD_PLUS := 0.7
 
 var terrain: CourseTerrain
@@ -879,6 +882,7 @@ static func material() -> ShaderMaterial:
 		# Far tufts against their own near brightness, so a distant bank
 		# matches the sunlit ground beside it (tuned on hole 2's hillside).
 		_mat.set_shader_parameter("far_gain", FAR_GAIN_FORWARD_PLUS if GraphicsSettings.is_forward_plus() else FAR_GAIN_COMPAT)
+		_mat.set_shader_parameter("saturation", 1.0 if GraphicsSettings.is_forward_plus() else COMPAT_SATURATION)
 	return _mat
 
 
