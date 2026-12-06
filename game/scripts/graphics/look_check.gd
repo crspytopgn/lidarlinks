@@ -84,6 +84,25 @@ func run(game: GolfRound, out_dir := "") -> PackedStringArray:
 	return saved
 
 
+## The point `d` metres along `hole`'s route from the tee (x, z) and the
+## route's direction there: [Vector2 point, Vector2 unit direction]. A hole
+## without a route goes straight from the tee to the pin.
+static func along_route(hole: HoleData, d: float) -> Array:
+	var pts := hole.route
+	if pts.size() < 2:
+		pts = PackedVector2Array([Vector2(hole.tee.x, hole.tee.z), Vector2(hole.pin.x, hole.pin.z)])
+	var left := d
+	for i in pts.size() - 1:
+		var seg := pts[i + 1] - pts[i]
+		var n := seg.length()
+		if n <= 0.0:
+			continue
+		if left <= n or i == pts.size() - 2:
+			return [pts[i] + seg / n * minf(left, n), seg / n]
+		left -= n
+	return [pts[0], Vector2(0, 1)]
+
+
 ## Points `game`'s camera at view `v` (one of VIEWS) of its current hole.
 ## Fixed by the hole's tee and pin, so every device sees the same frame.
 static func set_view(game: GolfRound, v: String) -> void:
@@ -99,8 +118,13 @@ static func set_view(game: GolfRound, v: String) -> void:
 		"down":
 			game.camera.look_from(ground.call(tee - dir * 6.0) + Vector3.UP * 1.7, ground.call(tee + dir * 220.0))
 		"fairway":
-			var m: Vector3 = ground.call(tee + dir * 150.0)
-			game.camera.look_from(m + side * 3.0 + Vector3.UP * 1.6, ground.call(m + dir * 8.0 + side * 1.0))
+			# Along the hole's route, not the straight tee-to-pin line: on a
+			# dogleg that line put the camera in the rough looking at trees.
+			var at := along_route(game.hole, 150.0)
+			var fd := Vector3(at[1].x, 0.0, at[1].y)
+			var fs := fd.cross(Vector3.UP)
+			var m: Vector3 = ground.call(Vector3(at[0].x, 0.0, at[0].y))
+			game.camera.look_from(m + fs * 3.0 + Vector3.UP * 1.6, ground.call(m + fd * 8.0 + fs * 1.0))
 		"green":
 			game.camera.look_from(ground.call(pin - dir * 25.0) + Vector3.UP * 1.7, pin)
 		"trees":

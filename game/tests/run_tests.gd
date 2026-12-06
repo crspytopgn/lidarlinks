@@ -6809,6 +6809,15 @@ func _test_broadcast_pieces() -> void:
 	var rest_gap := Vector2(cam.x - 0.0, cam.z - 215.0).length()
 	print("  follow cam: farthest in the air %.1f m, rest gap %.1f m, height %.1f m, worst change per frame %.3f m" % [far_air, rest_gap, cam.y, worst_jerk])
 	_check(worst_jerk < 0.08, "the follow camera never jerks (worst %.3f m per frame)" % worst_jerk)
+	# At 7 frames a second it ends where it does at 60: long frames used to
+	# be cut to 0.05 s, so on a slow device it fell behind and the ball
+	# rolled out of the picture.
+	var slow_fd := ShotDirector.plan(roll_shot, Vector3(0, 0, 240), terrain, behind, false, 0, null, true)
+	var slow_cam := behind
+	for f in int((9.0 + 2.0) * 7.0):
+		var st := f / 7.0
+		slow_cam = slow_fd.step(st, roll_shot.position_at(st), slow_cam, 1.0 / 7.0)[0]
+	_check(slow_cam.distance_to(cam) < 1.5, "the follow camera keeps up at 7 fps (%.1f m from the 60 fps place)" % slow_cam.distance_to(cam))
 	# The auto-dresser's plant cards: roles from the pack's tags, weak cards
 	# left out, and one plant per stand.
 	var pack := MegascansCards.parse('{"cards": [{"uid": "a", "title": "Wild Grass", "kind": "grass", "height_m": 0.7, "roles": ["links_fescue"], "file": "a.png"},'
@@ -6948,6 +6957,31 @@ func _test_broadcast_pieces() -> void:
 	_check(not ShotDirector.near_obstacle(terrain, pin_now, stand), "pin camera keeps out of the grandstand (%s)" % pin_now)
 	var putt := ShotDirector.plan(shot, pin, terrain, behind, true, 0)
 	_check(putt.cut_cams.size() == 1 and putt.cut_cams[0] == ShotDirector.Cam.PUTT, "putts track the ball")
+	# The putting camera holds where the player's view stood for the first
+	# PUTT_HOLD_M, then trails the ball at that distance down the line: it
+	# never runs past the golfer or ends up over the ball looking down.
+	var putt_shot := ShotResult.new()
+	for i in 81:
+		var pt := i * 0.05
+		putt_shot.add_sample(pt, Vector3(0.0, 0.0, 8.0 * (1.0 - pow(1.0 - pt / 4.0, 2.0))))
+	putt_shot.rest = Vector3(0, 0, 8)
+	putt_shot.time_s = 4.0
+	var pd := ShotDirector.plan(putt_shot, Vector3(0, 0, 8.2), terrain, Vector3(0, 1.2, -2.6), true, 0)
+	var pcam := Vector3(0, 1.2, -2.6)
+	var held := true
+	var worst_tilt := 0.0
+	for f in 5 * 60:
+		var ft := f / 60.0
+		var b := putt_shot.position_at(ft)
+		var pose: Array = pd.step(ft, b, pcam, 1.0 / 60.0)
+		pcam = pose[0]
+		if b.z < ShotDirector.PUTT_HOLD_M - 0.05 and pcam.distance_to(Vector3(0, 1.2, -2.6)) > 0.01:
+			held = false
+		var lk: Vector3 = pose[1]
+		worst_tilt = maxf(worst_tilt, atan2(pcam.y - lk.y, Vector2(lk.x - pcam.x, lk.z - pcam.z).length()))
+	_check(held, "the putting camera holds still for the first metres of the putt")
+	_check(pcam.z < 8.0 - 3.0 and pcam.z > 0.0, "then trails the ball down the line, well short of it (%.1f m)" % pcam.z)
+	_check(worst_tilt < deg_to_rad(25.0), "and never looks steeply down at the turf (%.0f degrees)" % rad_to_deg(worst_tilt))
 
 	_check_near(GreenGrid.slope_percent(Vector3.UP), 0.0, 1e-6, "flat green has no slope")
 	_check_near(GreenGrid.slope_percent(Vector3(0.03, 1.0, 0.04).normalized()), 5.0, 1e-3, "slope in percent")
@@ -8135,6 +8169,13 @@ func _test_strike_centred() -> void:
 ## The one-hole 2K25 pass: the course's sound stage, the club's swish,
 ## the gallery's clothes and the lite tree cards' real-size leaves.
 func _test_one_hole_polish() -> void:
+	# Look check's fairway view follows the route round a dogleg.
+	var dog := HoleData.new()
+	dog.tee = Vector3.ZERO
+	dog.pin = Vector3(100, 0, 200)
+	dog.route = PackedVector2Array([Vector2(0, 0), Vector2(0, 100), Vector2(100, 200)])
+	var at: Array = LookCheck.along_route(dog, 150.0)
+	_check((at[0] as Vector2).distance_to(Vector2(35.36, 135.36)) < 0.1 and (at[1] as Vector2).is_equal_approx(Vector2(1, 1).normalized()), "look check: the fairway view follows the route's second leg")
 	# Sound stage: strikes carry the course's echo, far sounds go through
 	# the air filter, the rest play dry (headless runs aren't the browser).
 	_check(CourseAudio.bus_for("hit_driver") == CourseAudio.COURSE, "a strike carries the course's echo")
