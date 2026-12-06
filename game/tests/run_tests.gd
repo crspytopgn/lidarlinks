@@ -6818,6 +6818,25 @@ func _test_broadcast_pieces() -> void:
 		var st := f / 7.0
 		slow_cam = slow_fd.step(st, roll_shot.position_at(st), slow_cam, 1.0 / 7.0)[0]
 	_check(slow_cam.distance_to(cam) < 1.5, "the follow camera keeps up at 7 fps (%.1f m from the 60 fps place)" % slow_cam.distance_to(cam))
+	# Once the ball stops, the ball camera zooms in on the lie (the ball was
+	# a speck 7 m off in plain grass), or holds ball and flag together when
+	# it stopped near the hole; a putt keeps its own framing.
+	var lie: Array = ShotDirector.plan(roll_shot, Vector3(0, 0, 300), terrain, behind, false, 0, null, true).rest_framing(cam, roll_shot.rest, 50.0, 9.0)
+	var lie_px := 0.0427 / (2.0 * cam.distance_to(roll_shot.rest) * tan(deg_to_rad(float(lie[1]) * 0.5))) * 1080.0 if not lie.is_empty() else 0.0
+	_check(not lie.is_empty() and (lie[0] as Vector3).is_equal_approx(roll_shot.rest) and lie_px >= 15.0, "the ball at rest fills the lens (%.0f px tall at 1080p)" % lie_px)
+	var flag_at := Vector3(3, 0, 228)
+	var near_fd := ShotDirector.plan(roll_shot, flag_at, terrain, behind, false, 0, null, true)
+	var both: Array = near_fd.rest_framing(cam, roll_shot.rest, 50.0, 9.0)
+	var both_ok := false
+	if not both.is_empty():
+		var view := Basis.looking_at((both[0] as Vector3) - cam)
+		var half := deg_to_rad(float(both[1]) * 0.5)
+		both_ok = true
+		for target: Vector3 in [roll_shot.rest, flag_at + Vector3.UP * ShotDirector.REST_FLAG_UP]:
+			var local := view.inverse() * (target - cam)
+			both_ok = both_ok and local.z < 0.0 and absf(local.y / -local.z) < tan(half) and absf(local.x / -local.z) < tan(half) * 16.0 / 9.0
+	_check(both_ok, "a ball that stops near the hole is framed with the flag (%s)" % [both])
+	_check(ShotDirector.plan(roll_shot, Vector3(0, 0, 240), terrain, behind, true, 0).rest_framing(cam, roll_shot.rest, 50.0, 9.0).is_empty(), "a putt keeps its own framing at rest")
 	# The auto-dresser's plant cards: roles from the pack's tags, weak cards
 	# left out, and one plant per stand.
 	var pack := MegascansCards.parse('{"cards": [{"uid": "a", "title": "Wild Grass", "kind": "grass", "height_m": 0.7, "roles": ["links_fescue"], "file": "a.png"},'
