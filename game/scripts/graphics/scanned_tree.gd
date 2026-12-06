@@ -17,9 +17,11 @@ const DIR := "res://assets/trees/"
 ## oak, CC BY: credits in that folder), committed with the trees and
 ## written by scan_tree.py --atlas.
 const TEXTURE_DIR := "res://assets/trees/textures/"
-## Ultra on desktop (Forward+): the leaf atlases at full size
+## High and Ultra on desktop (Forward+): the leaf atlases at full size
 ## (scan_<asset>_leaves_hd*, written by scan_tree.py --atlas; left out of
-## the web build), so close crowns stay crisp. Set by main from the
+## the web build), so close crowns stay crisp. (Ultra only until round 5
+## of the one-hole pass: the Natural look's crowns were the half-size
+## atlas magnified, a big part of why its trees read as painted.) Set by main from the
 ## graphics settings; a change clears TreeFactory's materials so the next
 ## trees built use the other atlas.
 static var hd := false:

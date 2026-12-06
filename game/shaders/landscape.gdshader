@@ -27,6 +27,9 @@ uniform float full_air = 300.0;
 uniform float brightness = 1.0;
 
 varying vec3 world;
+float snow_from_gate(float y) {
+	return smoothstep(snow_from - 25.0, snow_from + 25.0, y);
+}
 varying vec3 wnormal;
 
 void vertex() {
@@ -62,7 +65,37 @@ void fragment() {
 		NORMAL = normalize((VIEW_MATRIX * vec4(bumped, 0.0)).xyz);
 		n = bumped;
 	}
+	// Ravines and spurs at the scale of a mountainside (a few hundred
+	// metres), cut down the fall line, on every slope and not only the
+	// rock: from a few kilometres the 40 m grid and the crag noise above
+	// (gone below a pixel) left peaks as smooth painted cones, with none of
+	// the shadowed gullies that give a real range its form (one-hole 2K25
+	// round 5, the desert courses' backdrops). Each scale fades in only
+	// where it is wider than a few pixels, so nothing shimmers.
+	float px = max(length(dFdx(world.xz)), length(dFdy(world.xz)));
+	float steep_any = smoothstep(0.04, 0.25, slope);
+	vec3 gully_n = vec3(0.0);
+	float gully_shade = 0.0;
+	for (int k = 0; k < 2; k++) {
+		float sc = k == 0 ? 320.0 : 110.0;
+		float keep = smoothstep(4.0, 12.0, sc / max(px, 0.01));
+		vec2 q = world.xz / sc + vec2(0.0, world.y / (sc * 0.6)) + float(k) * 7.3;
+		float e = 0.2;
+		float r0 = 1.0 - abs(strata_fbm(q) * 2.0 - 1.0);
+		float rx = 1.0 - abs(strata_fbm(q + vec2(e, 0.0)) * 2.0 - 1.0);
+		float rz = 1.0 - abs(strata_fbm(q + vec2(0.0, e)) * 2.0 - 1.0);
+		gully_n += vec3(-(rx - r0), 0.0, -(rz - r0)) / e * (k == 0 ? 0.55 : 0.35) * keep;
+		gully_shade += (1.0 - r0) * keep * (k == 0 ? 0.6 : 0.4);
+	}
+	n = normalize(n + gully_n * steep_any);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// Gully floors hold shade and darker scrub; spurs stay bare and pale.
+	ground *= 1.0 - 0.18 * gully_shade * steep_any;
 	vec3 c = mix(ground, strata_color(world, n_geo, rock_color, rock2_color, 3.0), rock);
+	c *= 1.0 - 0.2 * gully_shade * steep_any * rock;
+	// Scattered shrubs and trees cling to slopes too, thinner than on the
+	// flats: far off they only darken the face a little, in patches.
+	c = mix(c, plant_color, cover * 0.5 * steep_any * smoothstep(0.35, 0.75, strata_fbm(world.xz / 60.0 + 4.1)) * (1.0 - snow_from_gate(world.y)));
 	// Snow on everything but the steepest rock above the snow line.
 	float snow = smoothstep(snow_from - 25.0, snow_from + 25.0, world.y + (big - 0.5) * 80.0) * (1.0 - smoothstep(0.45, 0.7, slope));
 	c = mix(c, vec3(0.9, 0.92, 0.96), snow);

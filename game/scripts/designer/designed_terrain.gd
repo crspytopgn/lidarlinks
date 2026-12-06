@@ -709,6 +709,8 @@ func material() -> ShaderMaterial:
 		var land := Biome.land(course.biome)
 		_material.set_shader_parameter("rock_slopes", Biome.BARE.has(course.biome))
 		_material.set_shader_parameter("bare_style", {Biome.DESERT: 1, Biome.TROPICAL: 2}.get(course.biome, 0))
+		# Long grass's far clumps (long_grass.gdshaderinc) where the biome grows it.
+		_material.set_shader_parameter("long_grass", clampf(Biome.wild_grass(course.biome), 0.0, 1.0))
 		_material.set_shader_parameter("slope_rock", land.rock)
 		_material.set_shader_parameter("slope_rock2", land.rock2)
 		_material.set_shader_parameter("has_splat", true)

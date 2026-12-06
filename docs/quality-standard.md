@@ -117,6 +117,24 @@ same rules:
 - **One light.** Sun, sky and fill come from Scenery for everything,
   people included; no object gets its own light rig.
 - **No haze.** The owner called the volumetric haze cheap (2026-11-24).
+- **Long grass keeps its clumps far off.** Uncut grass is tussocks a metre
+  or two across and wind-laid swathes, and those stay visible long after
+  single blades are gone. The ground under deep rough (and, more calmly,
+  plain rough) carries that texture past 40 m, and the far fescue tufts take
+  the same tone at their roots, so tufts and ground never part into dots
+  (`long_grass.gdshaderinc`, used by `terrain.gdshader` and
+  `fescue.gdshader`). Before, a hill of deep rough drew the same with or
+  without its fescue: smooth felt.
+- **Open ground is never an empty lawn.** Deep rough well clear of play
+  grows scrub stands (bramble, broom, bracken: `FescueField` SCRUB_*), as
+  real out-of-play hillsides do. Only where the ground is deep rough for
+  8 m all round, so they never crowd the edge of play.
+- **Every crown has a sunlit and a shaded side at every distance.** A tree
+  past its own shadow's reach (the lite level from 35 m) is shaded by how
+  much crown lies between each leaf and the sun, with lumps so each lobe
+  has its own light (`tree_leaves.gdshader` light(), CROWN_*). Without it
+  mid-distance crowns lit as flat green brush strokes. High and Ultra use
+  the full-size leaf atlas on the desktop.
 
 ## Feel
 
@@ -133,6 +151,24 @@ How a shot sounds and moves is half of what makes it premium:
   sound and fainter (`SoundBank.heard_from`).
 - **Camera:** see `RoundCamera` and `ShotDirector`; the follow camera
   settles low behind the ball after the first bounce.
+
+## Roll-out
+
+`hole_audit.gd` takes a course path as its fifth argument
+(`res://assets/courses/red_spire.olc`), so the same views check every
+course. Round 5 (2026-12-06) rendered hole 2 of every built-in course in
+Forward+ and Kettle Hollow in Compatibility (the browser's renderer), and
+fixed what was wrong everywhere rather than per course:
+
+| Course / renderer | Found | Rule now |
+|---|---|---|
+| Kettle Hollow, Forward+ | hills as felt in every cloud audit | Look check waits for grass and fescue to grow; long grass keeps its clumps |
+| Red Spire, Vermilion Ridge | far ranges as smooth painted cones | `landscape.gdshader` ravines and spurs at mountain scale |
+| Kettle Hollow, Compatibility | lime crowns, orange fescue blobs | leaf and fescue saturation lowered for Compatibility |
+| Glacier Crown, Ember Coast | nothing new at this level | |
+
+Real-course builder courses follow the same shaders (DesignedTerrain);
+the builder threads check them against photos of the real course.
 
 ## Device test plan
 

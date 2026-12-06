@@ -79,6 +79,9 @@ const IMPOSTOR_SHADER := preload("res://shaders/tree_impostor.gdshader")
 ## so crowns in shade stay green instead of going blue-grey. Compatibility
 ## has its own fill (see material()) and keeps 0.
 const TRANSMIT_FORWARD_PLUS := 0.5
+## Leaf saturation in Compatibility (the browser): its plainer tonemap
+## drew crowns lime green, like a cartoon, next to Forward+'s.
+const COMPAT_LEAF_SATURATION := 0.72
 
 ## Set by GolfRound from the graphics settings: 0 keeps the classic trees.
 static var level := 0
@@ -909,6 +912,7 @@ static func material(which: String) -> ShaderMaterial:
 		# baked to match.
 		var fwd := GraphicsSettings.is_forward_plus()
 		mat.set_shader_parameter("fill", 0.06 if fwd else 0.3)
+		mat.set_shader_parameter("saturation", 1.0 if fwd else COMPAT_LEAF_SATURATION)
 		mat.set_shader_parameter("inner_shade", 0.5 if fwd else 0.62)
 		if fwd:
 			mat.set_shader_parameter("leaf_tint", Vector3(0.3, 0.5, 0.34))
@@ -975,6 +979,7 @@ static func _scan_material(mat: ShaderMaterial, tree: String, part: String, bake
 		mat.set_shader_parameter("scan_color", maps[0])
 		mat.set_shader_parameter("scan_opacity", maps[1])
 	mat.set_shader_parameter("fill", 0.06 if fwd else 0.3)
+	mat.set_shader_parameter("saturation", 1.0 if fwd else COMPAT_LEAF_SATURATION)
 	if not ScannedTree.is_conifer(tree):
 		mat.set_shader_parameter("inner_shade", 0.5 if fwd else 0.62)
 	if fwd and not bake:

@@ -1578,6 +1578,7 @@ func _process(delta: float) -> void:
 	_step_yard_scale()
 	_step_putt_scale()
 	grass.update_around(camera.global_position)
+	fescue.facing = Vector2(-camera.global_basis.z.x, -camera.global_basis.z.z)
 	fescue.update_around(camera.global_position)
 	debris.update_around(camera.global_position)
 	_update_ball_size()
@@ -4648,7 +4649,7 @@ func _apply_graphics() -> void:
 		frame_watch.setup(graphics, get_viewport(), dynamic_resolution)
 	camera.fov = graphics.fov
 	camera.base_fov = graphics.fov
-	ScannedTree.hd = graphics.quality == GraphicsSettings.Quality.ULTRA and GraphicsSettings.is_forward_plus() \
+	ScannedTree.hd = graphics.quality >= GraphicsSettings.Quality.HIGH and GraphicsSettings.is_forward_plus() \
 		and not OS.has_feature("web")
 	camera.attributes = _camera_attributes()
 	RenderingServer.global_shader_parameter_set("foliage_sway", 1.0 if graphics.foliage_wind else 0.0)

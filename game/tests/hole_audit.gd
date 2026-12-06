@@ -5,11 +5,13 @@ extends SceneTree
 ## compares these frames, full size, with the reference shots.
 ##
 ##   godot --path game --rendering-method forward_plus --resolution 1920x1080 \
-##       -s res://tests/hole_audit.gd -- OUT_DIR [hole] [look] [time]
+##       -s res://tests/hole_audit.gd -- OUT_DIR [hole] [look] [time] [course]
 ##
 ## hole: the hole number as the scorecard shows it (default 2, the reference
 ## hole). look: photoreal (default), natural, cinematic, classic or performance.
-## time: a GraphicsSettings.TimeOfDay index. Headless runs draw nothing:
+## time: a GraphicsSettings.TimeOfDay index (-1 keeps the default).
+## course: a course path such as res://assets/courses/red_spire.olc (default
+## the built-in Kettle Hollow), so the same views check every course. Headless runs draw nothing:
 ## run it under a display (xvfb-run) with a real renderer (lavapipe for
 ## Forward+ in the cloud). Prints "HOLE AUDIT DONE" when the files are in.
 
@@ -33,6 +35,7 @@ func _initialize() -> void:
 			"cinematic": GraphicsSettings.Look.CINEMATIC, "classic": GraphicsSettings.Look.CLASSIC,
 			"performance": GraphicsSettings.Look.PERFORMANCE}
 		GraphicsSettings.force_look = names.get(a[2], GraphicsSettings.Look.PHOTOREAL)
+	GolfRound.chosen_course = a[4] if a.size() > 4 else ""
 	_game = (load("res://scenes/main.tscn") as PackedScene).instantiate() as GolfRound
 	root.add_child(_game)
 
@@ -45,7 +48,7 @@ func _process(_d: float) -> bool:
 		# the look down to Performance before the views are taken.
 		_game.graphics.auto_look = false
 		var a := OS.get_cmdline_user_args()
-		if a.size() > 3:
+		if a.size() > 3 and int(a[3]) >= 0:
 			_game.graphics.time_of_day = int(a[3])
 		_game._apply_graphics()
 	elif _frames == 2:

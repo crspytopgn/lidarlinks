@@ -71,6 +71,9 @@ const MOWN_FOOTPRINT := 0.2
 
 var terrain: CourseTerrain
 var level := 0
+## True while chunks round the camera are still to be built (LookCheck
+## waits for it, so a still frame shows the grass a player would see).
+var pending := false
 var _chunks := {}  ## Vector2i -> MultiMeshInstance3D (null for an empty chunk)
 var _far := {}  ## Vector2i -> true for a chunk built at the far density
 var _mown := {}  ## Vector2i (MOWN_CHUNK grid) -> MultiMeshInstance3D or null
@@ -164,10 +167,19 @@ func update_around(eye: Vector3) -> void:
 				wanted.append(key)
 	wanted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return _chunk_centre(a).distance_squared_to(here) < _chunk_centre(b).distance_squared_to(here))
-	if _job_kind == "" and not wanted.is_empty():
-		var key := wanted[0]
-		_start_build("grass", key, _is_far(_chunk_centre(key).distance_to(here), r))
-	_step_build()
+	# One chunk at a time; waiting on a still frame (FescueField.fast_build),
+	# several whole chunks a frame.
+	var started := 0
+	var most := FescueField.FAST_CHUNKS if FescueField.fast_build else 1
+	while true:
+		if _job_kind == "" and started < wanted.size() and started < most:
+			var key := wanted[started]
+			_start_build("grass", key, _is_far(_chunk_centre(key).distance_to(here), r))
+			started += 1
+		_step_build()
+		if not FescueField.fast_build or _job_kind != "" or started >= mini(wanted.size(), most):
+			break
+	pending = _job_kind != "" or wanted.size() > started
 
 
 ## The mown fur's chunks: the nearest missing ones in, far ones out.
@@ -239,7 +251,7 @@ func _step_build() -> void:
 		_job_kind = ""
 		_job_buffer = PackedFloat32Array()
 		return
-	var deadline := Time.get_ticks_usec() + int(BUILD_BUDGET_MS * 1000.0)
+	var deadline := Time.get_ticks_usec() + int((FescueField.FAST_BUDGET_MS if FescueField.fast_build else BUILD_BUDGET_MS) * 1000.0)
 	while _job_i < _job_tries:
 		if _job_kind == "mown":
 			_step_mown_try(_job_i)
