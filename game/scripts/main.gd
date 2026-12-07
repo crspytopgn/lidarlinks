@@ -4506,6 +4506,7 @@ func _build_world() -> void:
 		frame_watch = FrameWatch.new()
 		add_child(frame_watch)
 		frame_watch.stepped.connect(_on_look_stepped)
+		frame_watch.restored.connect(_on_look_restored)
 
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
@@ -4537,6 +4538,8 @@ func _build_world() -> void:
 	pause_menu.look_check_pressed.connect(_run_look_check)
 	look_check = LookCheck.new()
 	add_child(look_check)
+	if LoadTimes.on_screen():
+		add_child(DeviceReport.new(self))
 	photo_mode = PhotoMode.new()
 	add_child(photo_mode)
 	photo_mode.time_changed.connect(_photo_time)
@@ -4720,6 +4723,13 @@ func _still_scene() -> bool:
 func _on_look_stepped(_look: int) -> void:
 	_apply_graphics()
 	hud.show_message("Graphics lowered to keep play smooth (Settings > Look to change)", 5.0)
+
+
+## FrameWatch put the look back: lowering it didn't speed this device up
+## (its frame rate is capped), so it keeps the better look.
+func _on_look_restored(_look: int) -> void:
+	_apply_graphics()
+	hud.show_message("Graphics put back: lowering them didn't make this device any faster", 5.0)
 
 
 ## Depth of field (Forward+ only): the far distance goes softly out of

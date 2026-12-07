@@ -92,10 +92,20 @@ Ultra and use a notch lighter soft-shadow filter.
   5-second windows is still under 50 fps: Natural (or Photoreal) to
   Performance, then (under 30 fps) Performance to its lean form, with a
   message. A look the player picks in Settings (or the launcher) is never
-  changed. Browsers on the High tier (Apple's chips, desktop cards) stop at
+  changed. Browsers on a good chip (`WebDevice.good_chip`: Apple's chips,
+  iPhones included, good phone chips, desktop cards) stop at
   Performance: their slow frames were a slow start (Safari building
-  shaders), and the saved lean form kept them looking broken on every
-  visit; one already stepped there goes back to its own look on load.
+  shaders) or a frame-rate cap, and the saved lean form kept them looking
+  broken on every visit; one already stepped there goes back to its own
+  look on load.
+- Every step is checked: if the next window's median frame is not at
+  least 15% quicker (`FrameWatch.HELP_RATIO`), the old look is put back,
+  saved, and the watch stops on that device (`GraphicsSettings
+  .frame_capped`). A phone in iOS Low Power Mode (Safari held at 30 fps)
+  or a hot, throttled one read as slow on every look, so it used to be
+  taken all the way to the lean form and kept there, looking broken and
+  no faster (Michael's iPhone, 2026-12-06). Settings saved before this
+  start once more from the device's own look.
 - In Compatibility (the browser) the sun's shadow normal bias is 2, not
   Forward+'s 0.8 (`Scenery.COMPAT_SUN_NORMAL_BIAS`): at 0.8 the ground
   shadowed itself in thin lines across every slope (shadow acne).

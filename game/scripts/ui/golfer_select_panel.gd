@@ -37,6 +37,8 @@ var _title: Label
 var _list: VBoxContainer
 var _buttons: Array[Button] = []
 var _filmed: CheckButton
+## What the filmed golfer switch does (beside it, and its tooltip).
+const FILMED_NOTE := "A real golfer filmed swinging, frame by frame, like the early Links games. For everyone in the round; the 3D golfer still putts and walks."
 var _message: Label
 var _select: Button
 
@@ -122,11 +124,26 @@ func _ready() -> void:
 		b.pressed.connect(func() -> void: _pick(id))
 		_list.add_child(b)
 		_buttons.append(b)
+	# Only the switch's own short label takes a tap. Its old full-width,
+	# three-line label sat under the touch-scrolled list of people, so a
+	# drag or a tap beside it on a phone turned the 2D filmed golfer on
+	# unnoticed, for every round after (Michael's iPhone, 2026-12-06).
+	var filmed_row := HBoxContainer.new()
+	filmed_row.add_theme_constant_override("separation", 12)
+	box.add_child(filmed_row)
 	_filmed = CheckButton.new()
-	_filmed.text = "Filmed golfer (prototype): a real golfer filmed swinging, frame by frame, like the early Links games. For everyone in the round; the 3D golfer still putts and walks."
-	_filmed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_filmed.custom_minimum_size = Vector2(0, 40)
-	box.add_child(_filmed)
+	_filmed.text = "Filmed golfer (2D prototype)"
+	_filmed.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_filmed.tooltip_text = FILMED_NOTE
+	filmed_row.add_child(_filmed)
+	var filmed_note := Label.new()
+	filmed_note.text = FILMED_NOTE
+	filmed_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	filmed_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filmed_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	filmed_note.add_theme_font_size_override("font_size", 14)
+	filmed_note.modulate = Color(1, 1, 1, 0.65)
+	filmed_row.add_child(filmed_note)
 	_message = Label.new()
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.add_theme_color_override("font_color", MenuStyle.WARNING)

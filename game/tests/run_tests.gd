@@ -2623,6 +2623,37 @@ func _test_graphics_settings() -> void:
 	chosen.apply_look(GraphicsSettings.Look.NATURAL)
 	chosen.auto_look = false
 	_check(FrameWatch.next_look(chosen) < 0, "frame watch: a look the player chose stays")
+	# A step that ran no faster is undone and the watch stops: a phone held
+	# at 30 frames a second (iOS Low Power Mode) was taken to the lean form
+	# and kept there, looking broken and no quicker.
+	_check(not FrameWatch.helped(33.3, 33.3) and not FrameWatch.helped(33.3, 30.0) and FrameWatch.helped(33.3, 16.7), "frame watch: only a real speed-up counts")
+	var held := GraphicsSettings.new()
+	held.apply_look(GraphicsSettings.Look.NATURAL)
+	var watch := FrameWatch.new()
+	watch._settings = held
+	watch._before_look = held.look
+	watch._before_lean = held.lean
+	watch._before_ms = 33.3
+	FrameWatch.step_down(held)
+	var put_back := []
+	watch.restored.connect(func(l: int) -> void: put_back.append(l))
+	var capped_path := "user://test_frame_held.cfg"
+	watch.save_path = capped_path
+	watch._check_step(33.4)
+	_check(held.look == GraphicsSettings.Look.NATURAL and not held.lean and held.frame_capped and put_back == [GraphicsSettings.Look.NATURAL], "frame watch: a step that didn't help is put back, and the watch stops")
+	watch.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(capped_path))
+	# An iPhone's chip is a good one (it never goes lean), though the phone
+	# is held to the middle tier.
+	WebDevice.override_info = {"renderer": "Apple GPU", "cores": 6, "w": 430, "h": 932}
+	_check(WebDevice.good_chip(true, true) and WebDevice.tier(true, true) == WebDevice.Tier.STANDARD, "web: an iPhone has a good chip on the middle tier")
+	WebDevice.override_info = {"renderer": "Mali-G52 MC2", "cores": 8, "w": 412, "h": 915}
+	_check(not WebDevice.good_chip(true, false), "web: an old phone chip is not a good one")
+	WebDevice.override_info = {}
+	# The filmed (2D) golfer only when the player turns it on, and the
+	# device report names whichever golfer is drawn.
+	_check(not GraphicsSettings.new().photo_golfer, "the 3D golfer by default")
+	_check(DeviceReport.golfer_kind(null) == "none" and DeviceReport.look_name(GraphicsSettings.Look.NATURAL) == "Natural", "device report names")
 	# Still-frame sharpening: half the frame rate buys the square root of
 	# two along each side, never past native (or a scale asked above it).
 	var dyn := DynamicResolution.new()
