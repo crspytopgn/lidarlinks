@@ -9,10 +9,15 @@ extends RefCounted
 ## Broadcast presentation; Classic keeps the Links 2003 framing.
 ##
 ## With `follow_ball` (Settings > Shot camera > Follow the ball) a full shot
-## gets one tracking camera instead of the cuts: it starts where the player
-## stood and drifts after the ball on a slow, critically damped spring, so
-## it trails the flight smoothly and never jerks, then drops low behind the
-## ball as it lands and rides over the bounces and roll, where the small
+## gets one tracking camera instead of the cuts. It holds where the player
+## stood and watches the ball climb (zooming like a standing TV camera);
+## just after the top of the flight it swoops after the ball on a
+## critically damped spring, to a place behind it and a few metres out to
+## the side the shot curves to, so the tracer runs across the picture
+## rather than straight away from the lens. On the way down the view turns
+## towards the flag as far as it can with the ball still well in the
+## picture, so the flag is in view as the ball lands. It then drops low
+## behind the ball and rides over the bounces and roll, where the small
 ## bumps of the ground show, as in modern home sims.
 
 enum Cam { BEHIND, CHASE, SIDE, LANDING, PIN, PUTT, FOLLOW }
@@ -31,6 +36,34 @@ const FOLLOW_UP_ROLL := 1.6
 const FOLLOW_STIFF_AIR := 2.2
 const FOLLOW_STIFF_ROLL := 2.8
 const FOLLOW_TURN := 1.2
+## The follow camera holds still until FOLLOW_HOLD_S after the top of the
+## flight, or until the ball has come FOLLOW_HOLD_DROP of the way down to
+## its landing, or is FOLLOW_HOLD_FAR_M away, whichever comes first.
+const FOLLOW_HOLD_S := 0.4
+const FOLLOW_HOLD_DROP := 0.2
+const FOLLOW_HOLD_FAR_M := 170.0
+## Then its spring stiffens from FOLLOW_SWOOP_SOFT of its full stiffness to
+## all of it over FOLLOW_SWOOP_S, and never pulls harder than
+## FOLLOW_MAX_ACCEL (m/s2): the swoop gathers pace over a second or two
+## rather than leaping 100 m in one go.
+const FOLLOW_SWOOP_S := 1.2
+const FOLLOW_SWOOP_SOFT := 0.5
+const FOLLOW_MAX_ACCEL := 200.0
+## While it is more than FOLLOW_CATCH_FROM_M from its place it stiffens, up
+## to FOLLOW_CATCH_UP times at FOLLOW_CATCH_FULL_M and beyond.
+const FOLLOW_CATCH_UP := 2.4
+const FOLLOW_CATCH_FROM_M := 15.0
+const FOLLOW_CATCH_FULL_M := 70.0
+## How far out to the side (m) it rides, towards the way the shot curves
+## (picked once a shot, so a nearly straight one doesn't swing it from
+## side to side), and the share of that it keeps over the roll.
+const FOLLOW_SIDE := 4.0
+const FOLLOW_SIDE_ROLL := 0.6
+## On the way down the view turns towards the flag by at most this share
+## of half the field of view, so the ball stays well in the picture; a flag
+## more than FOLLOW_PIN_FAR_DEG off the ball's line is left alone.
+const FOLLOW_PIN_TURN := 0.6
+const FOLLOW_PIN_FAR_DEG := 95.0
 ## Seconds the follow camera takes to settle from its flight framing to its
 ## low roll framing after the first landing.
 const FOLLOW_SETTLE_S := 1.2
@@ -88,6 +121,16 @@ var _fdir := Vector3.FORWARD
 var _last_ball := Vector3.INF
 var _t_land := INF
 var _roll := 0.0
+## When the follow camera stops holding and swoops (seconds into the
+## shot), the side it rides on (+1 right of the heading, -1 left), its
+## eased sideways offset, and the top of the flight and the landing's
+## height, for how far down the ball has come.
+var _t_swoop := 0.0
+var _side_sign := 1.0
+var _side := 0.0
+var _t_top := 0.0
+var _top_y := 0.0
+var _land_y := 0.0
 ## The golfer the putting camera keeps clear of (null: none).
 var golfer: Node3D
 ## Half the camera's vertical field of view (degrees), for framing putts.
@@ -135,6 +178,7 @@ static func plan(shot: ShotResult, pin: Vector3, terrain: CourseTerrain, behind:
 	if follow_ball and shot.carry_m >= FULL_SHOT_CARRY:
 		d._fdir = d._dir
 		d._t_land = t_land
+		d._plan_follow(shot, land, t_land)
 		d.cut_times.clear()
 		d.cut_cams.clear()
 		d._add(0.0, Cam.FOLLOW)
@@ -207,12 +251,64 @@ func step(t: float, ball: Vector3, from: Vector3, delta: float) -> Array:
 			pos = want if cut else from.lerp(want, 1.0 - exp(-delta * 3.5))
 		Cam.FOLLOW:
 			pos = _follow(t, ball, from, delta)
+			look = _follow_look(t, pos, ball)
 		Cam.PUTT:
 			pos = _putt_place(ball, from, delta)
 			look = _putt_look(pos, ball)
 		_:
 			pos = fixed.get(cam, from)
 	return [pos, look, cut]
+
+
+## The follow camera's plan for `shot`: when it stops holding and swoops,
+## and the side it rides on.
+func _plan_follow(shot: ShotResult, land: Vector3, t_land: float) -> void:
+	var n := shot.points.size()
+	var start := shot.points[0] if n > 0 else shot.rest
+	var top_i := 0
+	for i in n:
+		if shot.points[i].y > shot.points[top_i].y:
+			top_i = i
+	_t_top = shot.times[top_i] if shot.times.size() > top_i else t_land * 0.5
+	_top_y = shot.points[top_i].y if n > 0 else land.y
+	_land_y = land.y
+	_t_swoop = minf(_t_top + FOLLOW_HOLD_S, t_land)
+	var drop := maxf(_top_y - _land_y, 1.0) * FOLLOW_HOLD_DROP
+	for i in n:
+		var ti := shot.times[i] if shot.times.size() > i else 0.0
+		if ti >= _t_swoop:
+			break
+		var p := shot.points[i]
+		if (i > top_i and p.y < _top_y - drop) or _flat(p, start) > FOLLOW_HOLD_FAR_M:
+			_t_swoop = ti
+			break
+	# The side: the way the whole flight curves, where it lands against the
+	# line it set off on (right for a straight one).
+	var early := shot.points[mini(n - 1, 10)] if n > 0 else land
+	var off := Vector3(early.x - start.x, 0.0, early.z - start.z)
+	var end := Vector3(land.x - start.x, 0.0, land.z - start.z)
+	var curve := 0.0
+	if off.length() > 0.01 and end.length() > 0.01:
+		curve = end.normalized().dot(off.normalized().cross(Vector3.UP))
+	_side_sign = -1.0 if curve < -0.01 else 1.0
+
+
+## Where the follow camera at `pos` looks at time `t`: at the ball, and on
+## the way down turned towards the flag as far as FOLLOW_PIN_TURN allows.
+func _follow_look(t: float, pos: Vector3, ball: Vector3) -> Vector3:
+	var to_ball := ball - pos
+	var dist := to_ball.length()
+	if dist < 0.5 or t <= _t_top:
+		return ball
+	var down := 1.0 if t >= _t_land else clampf((_top_y - ball.y) / maxf(_top_y - _land_y, 1.0), 0.0, 1.0)
+	var a := to_ball / dist
+	var b := (_pin + Vector3.UP * REST_FLAG_UP - pos).normalized()
+	var apart := a.angle_to(b)
+	if apart < 1e-4:
+		return ball
+	var far := 1.0 - smoothstep(deg_to_rad(FOLLOW_PIN_FAR_DEG - 25.0), deg_to_rad(FOLLOW_PIN_FAR_DEG), apart)
+	var turn := minf(apart, deg_to_rad(half_fov_deg) * FOLLOW_PIN_TURN) * smoothstep(0.0, 1.0, down) * far
+	return pos + a.slerp(b, turn / apart) * dist
 
 
 ## The follow camera's next place, from `from`, `delta` seconds on.
@@ -241,19 +337,29 @@ func _follow_step(t: float, ball: Vector3, from: Vector3, dt: float) -> Vector3:
 		if step.length() > 0.02 * dt * 60.0:
 			_fdir = _fdir.lerp(step.normalized(), 1.0 - exp(-dt * FOLLOW_TURN)).normalized()
 	_last_ball = ball
+	if t < _t_swoop:
+		# Holding where the player stood, watching the ball climb.
+		_vel = Vector3.ZERO
+		return from
 	if t >= _t_land:
 		_roll = move_toward(_roll, 1.0, dt / FOLLOW_SETTLE_S)
 	var w := smoothstep(0.0, 1.0, _roll)
+	var side_want := _side_sign * FOLLOW_SIDE * lerpf(1.0, FOLLOW_SIDE_ROLL, w)
+	_side += (side_want - _side) * (1.0 - exp(-dt * 1.5))
 	var ground := _ground(ball)
 	var back := lerpf(FOLLOW_BACK_AIR, FOLLOW_BACK_ROLL, w)
-	var spot := ball - _fdir * back
+	var spot := ball - _fdir * back + _fdir.cross(Vector3.UP) * _side
 	var air_y := maxf(_ground(spot) + FOLLOW_UP_AIR, ground + (ball.y - ground) * FOLLOW_CLIMB + FOLLOW_UP_AIR)
 	spot.y = lerpf(air_y, maxf(ball.y, ground) + FOLLOW_UP_ROLL, w)
 	var want := _clear_above(_above(spot))
 	# Critically damped: it gathers speed and eases to a stop without
 	# overshooting, the lazy, smooth trail of a ball camera.
 	var k := lerpf(FOLLOW_STIFF_AIR, FOLLOW_STIFF_ROLL, w)
-	_vel += ((want - from) * k * k - _vel * 2.0 * k) * dt
+	k *= lerpf(FOLLOW_SWOOP_SOFT, 1.0, smoothstep(0.0, 1.0, (t - _t_swoop) / FOLLOW_SWOOP_S))
+	# Far behind (catching up from where the player stood) it pulls harder,
+	# so it has closed in by the time the ball comes down.
+	k *= lerpf(1.0, FOLLOW_CATCH_UP, smoothstep(FOLLOW_CATCH_FROM_M, FOLLOW_CATCH_FULL_M, from.distance_to(want)))
+	_vel += ((want - from) * k * k - _vel * 2.0 * k).limit_length(FOLLOW_MAX_ACCEL) * dt
 	return _above(from + _vel * dt)
 
 
@@ -336,6 +442,8 @@ func cut_index(t: float) -> int:
 ## chase, follow and putting cameras move with the ball instead.
 func standing(t: float) -> bool:
 	var cam := cut_cams[cut_index(t)]
+	if cam == Cam.FOLLOW:
+		return t < _t_swoop
 	return cam == Cam.BEHIND or cam == Cam.SIDE or cam == Cam.LANDING or cam == Cam.PIN
 
 

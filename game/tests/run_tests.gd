@@ -3296,6 +3296,11 @@ func _test_grass() -> void:
 	_check(tufts > 100, "grass grows in the rough (%d tufts)" % tufts)
 	_check(outside == 0, "no grass on fairways, greens or sand")
 	_check(GrassField.tuft_mesh().get_surface_count() == 1, "tuft mesh")
+	# Rough grows up out of shorter grass beside it rather than standing at
+	# its edge like a wall.
+	_check(GrassField.edge_ramp(FlatTerrain.new(Surface.Type.ROUGH), 3.0, 4.0, Surface.Type.ROUGH, 0.7) == 1.0, "rough in rough grows to its full height")
+	_check(GrassField.edge_ramp(FlatTerrain.new(Surface.Type.FAIRWAY), 3.0, 4.0, Surface.Type.ROUGH, 0.7) < 0.6, "rough beside the fairway grows short")
+	_check(GrassField.edge_ramp(FlatTerrain.new(Surface.Type.ROUGH), 3.0, 4.0, Surface.Type.DEEP_ROUGH, 0.7) < 0.6, "deep rough beside the rough grows short")
 	_check(not GrassField._is_far(10.0, 55.0) and GrassField._is_far(50.0, 55.0), "dense grass near the camera, sparser further out")
 	var field := GrassField.new()
 	field.setup(t, 1)
@@ -6835,7 +6840,9 @@ func _test_broadcast_pieces() -> void:
 		var move := cam.distance_to(cam_was)
 		worst_jerk = maxf(worst_jerk, absf(move - last_move))
 		last_move = move
-		if ft < 6.0:
+		# (While it holds at the tee it is a standing camera that zooms; it
+		# must have closed in once its swoop is under way.)
+		if ft < 6.0 and ft >= fd._t_swoop + ShotDirector.FOLLOW_SWOOP_S:
 			far_air = maxf(far_air, cam.distance_to(roll_shot.position_at(ft)))
 	var rest_gap := Vector2(cam.x - 0.0, cam.z - 215.0).length()
 	print("  follow cam: farthest in the air %.1f m, rest gap %.1f m, height %.1f m, worst change per frame %.3f m" % [far_air, rest_gap, cam.y, worst_jerk])
@@ -6849,6 +6856,25 @@ func _test_broadcast_pieces() -> void:
 		var st := f / 7.0
 		slow_cam = slow_fd.step(st, roll_shot.position_at(st), slow_cam, 1.0 / 7.0)[0]
 	_check(slow_cam.distance_to(cam) < 1.5, "the follow camera keeps up at 7 fps (%.1f m from the 60 fps place)" % slow_cam.distance_to(cam))
+	# It holds where the player stood while the ball climbs, then swoops in
+	# behind it and out to one side (a straight shot: the right, -x), and on
+	# the way down the view turns towards a flag off the line.
+	var hold_fd := ShotDirector.plan(roll_shot, Vector3(12, 0, 230), terrain, behind, false, 0, null, true)
+	var hold_cam := behind
+	var fcam_held := true
+	var side_at_land := 0.0
+	var look_at_land := Vector3.ZERO
+	for f in int(6.0 * 60):
+		var ht := f / 60.0
+		var pose: Array = hold_fd.step(ht, roll_shot.position_at(ht), hold_cam, 1.0 / 60.0)
+		hold_cam = pose[0]
+		if ht < 2.9 and not hold_cam.is_equal_approx(behind):
+			fcam_held = false
+		side_at_land = hold_cam.x
+		look_at_land = pose[1]
+	_check(fcam_held and hold_fd.standing(1.0), "the ball camera holds and watches the ball climb")
+	_check(side_at_land < -1.5, "the ball camera rides out to the side (%.1f m)" % side_at_land)
+	_check(look_at_land.x > 0.5, "on the way down the view turns towards the flag (%.1f m)" % look_at_land.x)
 	# Once the ball stops, the ball camera zooms in on the lie (the ball was
 	# a speck 7 m off in plain grass), or holds ball and flag together when
 	# it stopped near the hole; a putt keeps its own framing.

@@ -327,12 +327,48 @@ void by_line(int k, float share, float line, int lone_k, inout vec3 crisp, inout
 	mown = mix(o_mown, surface_mown[k], line);
 }
 
-// A texture sampled at two scales, so its repeat is hard to see.
-vec4 two_scale(sampler2D tex, vec2 uv) {
-	return mix(texture(tex, uv), texture(tex, uv * 0.137 + vec2(0.31, 0.71)), 0.35);
+// Turf laid in patches. Real turf is never one carpet: each patch of a
+// fairway or rough is a slightly different mix of grasses, so the scan is
+// read twice, once as it is and once turned half round (PATCH_TURN: 180
+// degrees, so a normal map's slopes just change sign) at another scale,
+// and the two meet in soft-edged patches a few metres across. Every patch
+// repeats on its own lattice, which hides the one tile's repeat that a
+// read at two scales alone still showed down a long fairway. One extra read per
+// map; no new textures (WebGL 2 allows sixteen).
+const float PATCH_SCALE = 1.29;
+const vec2 PATCH_SHIFT = vec2(0.53, 0.19);
+
+// How far a point is into the scan's turned patches (0..1).
+float turf_patch(vec2 p) {
+	float n = 0.7 * value_noise(p * 0.13 + vec2(3.7, 8.1)) + 0.3 * value_noise(p * 0.47 + vec2(11.3, 2.9));
+	return smoothstep(0.38, 0.62, n);
 }
 
-// The same with the screen-space gradients given (dx, dy of uv), for use
+// A texture read at two scales (so its repeat is hard to see) and in the
+// patches: `normal_map` turns the turned read's slopes round too.
+vec4 two_scale_patched(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, float tpatch, bool normal_map) {
+	vec4 a = textureGrad(tex, uv, dx, dy);
+	if (tpatch > 0.001) {
+		vec4 b = textureGrad(tex, -uv * PATCH_SCALE + PATCH_SHIFT, -dx * PATCH_SCALE, -dy * PATCH_SCALE);
+		if (normal_map) {
+			b.xy = 1.0 - b.xy;
+		}
+		a = mix(a, b, tpatch);
+	}
+	return mix(a, textureGrad(tex, uv * 0.137 + vec2(0.31, 0.71), dx * 0.137, dy * 0.137), 0.35);
+}
+
+// A height map's read in the same patches, so the relief and cavities
+// stay under the blades they belong to.
+float height_patched(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, float tpatch) {
+	float h = textureGrad(tex, uv, dx, dy).r;
+	if (tpatch > 0.001) {
+		h = mix(h, textureGrad(tex, -uv * PATCH_SCALE + PATCH_SHIFT, -dx * PATCH_SCALE, -dy * PATCH_SCALE).r, tpatch);
+	}
+	return h;
+}
+
+// A texture sampled at two scales with the screen-space gradients given (dx, dy of uv), for use
 // where a surface has no share and the samples are skipped: implicit
 // gradients are undefined in a branch that neighbouring pixels skip.
 vec4 two_scale_grad(sampler2D tex, vec2 uv, vec2 dx, vec2 dy) {
@@ -531,16 +567,19 @@ void fragment() {
 		float w_grass = 1.0 - w_sand - w_rough;
 		float dist = length(VERTEX);
 		float shade_relief = 1.0;
+		// Patches only where the turf isn't cut to a green's few
+		// millimetres (a green is one even sward).
+		float tpatch = turf_patch(p) * (1.0 - cut);
 		if (has_height && dist < 110.0) {
 			vec3 view = normalize(CAMERA_POSITION_WORLD - world_pos);
 			float turf = w_grass + w_rough;
 			// (Each surface's maps are read only where it has a share.)
 			float h = 0.0;
 			if (w_grass > 0.0) {
-				h += w_grass * (textureGrad(grass_height, uv, uv_dx, uv_dy).r - grass_height_mean);
+				h += w_grass * (height_patched(grass_height, uv, uv_dx, uv_dy, tpatch) - grass_height_mean);
 			}
 			if (w_rough > 0.0) {
-				h += w_rough * (textureGrad(rough_height, uv, uv_dx, uv_dy).r - rough_height_mean);
+				h += w_rough * (height_patched(rough_height, uv, uv_dx, uv_dy, tpatch) - rough_height_mean);
 			}
 			// Greens and tees are cut to a few millimetres: little relief.
 			float near_relief = (1.0 - smoothstep(10.0, 35.0, dist)) * (1.0 - 0.75 * cut);
@@ -548,10 +587,10 @@ void fragment() {
 			uv -= view.xz / max(view.y, 0.3) * (relief_metres / texture_metres) * h * near_relief;
 			h = 0.0;
 			if (w_grass > 0.0) {
-				h += w_grass * (textureGrad(grass_height, uv, uv_dx, uv_dy).r - grass_height_mean);
+				h += w_grass * (height_patched(grass_height, uv, uv_dx, uv_dy, tpatch) - grass_height_mean);
 			}
 			if (w_rough > 0.0) {
-				h += w_rough * (textureGrad(rough_height, uv, uv_dx, uv_dy).r - rough_height_mean);
+				h += w_rough * (height_patched(rough_height, uv, uv_dx, uv_dy, tpatch) - rough_height_mean);
 			}
 			shade_relief = mix(1.0, clamp(1.0 + h * 2.0 * cavity, 0.3, 1.4), turf * (1.0 - smoothstep(25.0, 110.0, dist)) * (1.0 - 0.7 * cut));
 		}
@@ -559,7 +598,9 @@ void fragment() {
 		// much smaller and calmer there, so it reads as a fine, smooth
 		// surface (coarser on the collar and tee, which are cut longer).
 		vec2 uv_g = uv * mix(1.0, 5.0, cut);
-		vec3 g = two_scale(grass_albedo, uv_g).rgb;
+		vec2 uv_g_dx = uv_dx * mix(1.0, 5.0, cut);
+		vec2 uv_g_dy = uv_dy * mix(1.0, 5.0, cut);
+		vec3 g = two_scale_patched(grass_albedo, uv_g, uv_g_dx, uv_g_dy, tpatch, false).rgb;
 		// The scan's pale, dry blades drew white scratches across a green
 		// up close; a green's sward is dense and even, with no dead blades
 		// lying on top, so clip its highlights on close-cut turf.
@@ -575,8 +616,8 @@ void fragment() {
 		vec3 r = rough_mean;
 		vec3 rn = vec3(0.5, 0.5, 1.0);
 		if (w_rough > 0.0) {
-			r = two_scale_grad(rough_albedo, uv, uv_dx, uv_dy).rgb;
-			rn = two_scale_grad(rough_normal, uv, uv_dx, uv_dy).rgb;
+			r = two_scale_patched(rough_albedo, uv, uv_dx, uv_dy, tpatch, false).rgb;
+			rn = two_scale_patched(rough_normal, uv, uv_dx, uv_dy, tpatch, true).rgb;
 		}
 		const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 		vec3 s = sand_mean;
@@ -598,7 +639,7 @@ void fragment() {
 		float strength = texture_strength * mix(0.35, 1.0, 1.0 - smoothstep(40.0, 250.0, length(VERTEX))) * (1.0 - 0.4 * cut);
 		col = mix(col * mix(vec3(1.0), detail, strength), photo_toned, photo_mix * strength);
 		col *= shade_relief;
-		vec3 n = w_grass * two_scale(grass_normal, uv_g).rgb + w_rough * rn + w_sand * sn;
+		vec3 n = w_grass * two_scale_patched(grass_normal, uv_g, uv_g_dx, uv_g_dy, tpatch, true).rgb + w_rough * rn + w_sand * sn;
 		n = n * 2.0 - 1.0;
 		// The textures lie flat on the ground: u along +x, v along +z. The
 		// maps are OpenGL style (green points up the image, toward -v).
