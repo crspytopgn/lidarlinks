@@ -238,6 +238,40 @@ float baked_edge(vec2 p, int k) {
 	return (mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * 2.0 - 1.0) * green_edge_range;
 }
 
+// How near (metres) the fairway's baked line must be for a pixel to be
+// drawn from it rather than from the surface codes.
+const float FAIRWAY_LINE_REACH = 2.0;
+
+// baked_edge for the fairway's line (block 2), read through a cubic
+// B-spline over the 4x4 texels round p instead of bilinear. Its texels are
+// 2 m: bilinear makes the line straight across each one and bends it at
+// every texel edge, which up close read as a jagged, stepped fairway edge
+// (2026-12-14). The B-spline is smooth through the texel edges, so the
+// line is one even curve. Only on edge pixels, so the 16 reads are cheap.
+float fairway_edge_smooth(vec2 p) {
+	vec2 q = (p - splat_origin) / fairway_edge_texel - 0.5;
+	ivec2 i = ivec2(floor(q));
+	vec2 f = q - floor(q);
+	vec2 f2 = f * f;
+	vec2 f3 = f2 * f;
+	vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+	vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+	vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+	vec2 w3 = f3 / 6.0;
+	vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x);
+	vec4 wy = vec4(w0.y, w1.y, w2.y, w3.y);
+	ivec2 hi = fairway_edge_size - 1;
+	float sum = 0.0;
+	for (int y = 0; y < 4; y++) {
+		vec4 row;
+		for (int x = 0; x < 4; x++) {
+			row[x] = texelFetch(splat_tex, clamp(i + ivec2(x - 1, y - 1), ivec2(0), hi) + fairway_edge_origin, 0).r;
+		}
+		sum += dot(row, wx) * wy[y];
+	}
+	return (sum * 2.0 - 1.0) * green_edge_range;
+}
+
 // `green` is the share of green and of tee in the blend; `deep` the deep rough's.
 void splat_at(vec2 p, out vec3 col, out vec2 w, out float mown, out float stripe_m, out float cut, out vec2 green, out float deep, out float bare, out vec3 fin, out float tint, out mat4 grp, out bool at_edge) {
 	ivec2 size = splat_codes.x > 0 ? splat_codes : textureSize(splat_tex, 0);
@@ -446,8 +480,14 @@ void fragment() {
 		// again by the line; greens, tees, sand and water keep theirs.
 		float m_share = grp[0].a;
 		float u_share = grp[2].a;
-		if (baked && fairway_edge && at_edge && m_share + u_share > 0.0) {
-			float fw_d = baked_edge(p, 2) + (value_noise(p * 0.3 + vec2(7.0, 3.0)) - 0.5) * 0.35;
+		// Not only where the codes change (at_edge): the codes' 0.5 m steps
+		// stray up to a texel or so from the line, and where the line ran
+		// outside their edge band the codes drew it instead, as a saw-tooth
+		// of steps along a straight fairway edge (2026-12-14). So wherever
+		// the cheap bilinear distance says the line is near.
+		if (baked && fairway_edge && m_share + u_share > 0.0
+				&& (at_edge || abs(baked_edge(p, 2)) < FAIRWAY_LINE_REACH)) {
+			float fw_d = fairway_edge_smooth(p) + (value_noise(p * 0.3 + vec2(7.0, 3.0)) - 0.5) * 0.35;
 			float fw_line = smoothstep(-aa_edge * 2.0, aa_edge * 2.0, fw_d);
 			float total = m_share + u_share;
 			bool lone_u = u_share < 0.001;

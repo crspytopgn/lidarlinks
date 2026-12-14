@@ -223,7 +223,7 @@ static func _bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, m
 	clear()
 	var layer: ImageTexture = null
 	if terrain != null and terrain_enabled:
-		layer = await terrain_layer(terrain, rect, sun_travel, generation)
+		layer = await terrain_layer(terrain, rect, sun_travel, generation, max_pixels)
 		if generation != _generation:
 			return
 	var texel := maxf(MIN_TEXEL, maxf(rect.size.x, rect.size.y) / max_pixels)
@@ -280,13 +280,14 @@ static func _bake(hole: HoleData, objects: CourseObjects, sun_travel: Vector3, m
 ## `sun_travel`: G the open sky, B the hill shadow, R white (see
 ## terrain_shade_bake). The heights are sampled a few milliseconds a frame;
 ## null when a newer bake (`generation`) took over meanwhile, or headless.
-static func terrain_layer(terrain: CourseTerrain, rect: Rect2, sun_travel: Vector3, generation: int) -> ImageTexture:
+static func terrain_layer(terrain: CourseTerrain, rect: Rect2, sun_travel: Vector3, generation: int, max_pixels := MAX_PIXELS) -> ImageTexture:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or DisplayServer.get_name() == "headless":
 		return null
 	var grid := terrain_grid(rect)
 	var hkey := "%d|%s|%s" % [terrain.get_instance_id(), rect, grid]
-	var lkey := "%s|%.3f,%.3f,%.3f" % [hkey, sun_travel.x, sun_travel.y, sun_travel.z]
+	var out_size := terrain_bake_size(grid, max_pixels)
+	var lkey := "%s|%.3f,%.3f,%.3f|%s" % [hkey, sun_travel.x, sun_travel.y, sun_travel.z, out_size]
 	if lkey == _layer_key and _layer != null:
 		return _layer
 	if hkey != _heights_key or _heights == null:
@@ -304,7 +305,7 @@ static func terrain_layer(terrain: CourseTerrain, rect: Rect2, sun_travel: Vecto
 		"sun_dir": towards / flat if flat > 1e-4 else Vector2(0.0, 1.0),
 		"sun_tan": clampf(-sun_travel.y / maxf(flat, 1e-3), 0.0, 50.0),
 	}
-	var vp := _bake_viewport("TerrainShadeBake", rect, grid)
+	var vp := _bake_viewport("TerrainShadeBake", rect, out_size)
 	vp.add_child(_rect_quad(rect, TERRAIN_BAKE_SHADER, params))
 	tree.root.add_child.call_deferred(vp)
 	for i in 3:
@@ -317,6 +318,22 @@ static func terrain_layer(terrain: CourseTerrain, rect: Rect2, sun_travel: Vecto
 	_layer = ImageTexture.create_from_image(out)
 	_layer_key = lkey
 	return _layer
+
+
+## The hill shade is drawn this many pixels to a height sample (at most
+## `max_pixels` along the longer side). One pixel a sample made each hill
+## shadow's edge a row of 2.5 m blocks that the map's filtering turned into
+## stairs across the fairway (2026-12-14); finer pixels look between the
+## samples (the bake reads the heights bilinearly), so the edge follows
+## the ground's shape.
+const TERRAIN_SUPERSAMPLE := 4
+
+
+## The hill shade bake's size in pixels for a height `grid`.
+static func terrain_bake_size(grid: Vector2i, max_pixels: int) -> Vector2i:
+	var scale := minf(float(TERRAIN_SUPERSAMPLE), float(max_pixels) / maxi(grid.x, grid.y))
+	scale = maxf(scale, 1.0)
+	return Vector2i(maxi(roundi(grid.x * scale), 2), maxi(roundi(grid.y * scale), 2))
 
 
 ## The hill shade's grid of height samples over `rect`: TERRAIN_TEXEL

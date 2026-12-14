@@ -2859,6 +2859,9 @@ func _test_ground_shade() -> void:
 	# The hill shade's height grid: 2.5 m apart, at most 320 along a side.
 	_check(GroundShade.terrain_grid(Rect2(0, 0, 100, 50)) == Vector2i(40, 20), "hill shade: 2.5 m grid")
 	_check(GroundShade.terrain_grid(Rect2(0, 0, 1600, 800)) == Vector2i(320, 160), "hill shade: grid capped on a big hole")
+	_check(GroundShade.terrain_bake_size(Vector2i(320, 160), 1536) == Vector2i(1280, 640), "hill shade: drawn 4 pixels a sample")
+	_check(GroundShade.terrain_bake_size(Vector2i(320, 160), 1024) == Vector2i(1024, 512), "hill shade: bake capped at the map size")
+	_check(GroundShade.terrain_bake_size(Vector2i(2000, 10), 1024) == Vector2i(2000, 10), "hill shade: never coarser than its samples")
 	# A 3D object's footprint: its top rows (least y) are set; in the atlas,
 	# after the billboard shapes, it is flipped so v runs along Godot +z.
 	var footprint := Image.create(16, 16, false, Image.FORMAT_L8)
