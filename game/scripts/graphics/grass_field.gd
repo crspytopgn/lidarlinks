@@ -48,6 +48,14 @@ const HEIGHTS := {
 	Surface.Type.DEEP_ROUGH: Vector2(0.12, 0.22),
 }
 const FIRST_CUT_HEIGHT := Vector2(0.035, 0.05)
+## Rough grows up out of the shorter cut beside it rather than standing at
+## its edge like a wall: a tuft within EDGE_RAMP_M[0] of shorter ground
+## (the first cut or mown turf beside the rough; the rough beside the deep
+## rough) is EDGE_RAMP_SCALE[0] of its height, within EDGE_RAMP_M[1]
+## EDGE_RAMP_SCALE[1]. Three probes a ring, turned by the tuft's own
+## random yaw, so the band's edge wanders instead of following the grid.
+const EDGE_RAMP_M := [0.6, 1.4]
+const EDGE_RAMP_SCALE := [0.55, 0.8]
 ## How far deep-rough tufts in a golden native drift take the drift's straw
 ## (FescueField.native_colour), to sit on its part-straw ground.
 const NATIVE_BLEND := 0.45
@@ -282,8 +290,9 @@ func _step_grass_try(i: int) -> void:
 	var surface := t.surface_at(x, z)
 	if not HEIGHTS.has(surface) or Biome.is_bare(_job_biome, surface) or (surface != Surface.Type.FAIRWAY and t.finish_at(x, z) != 0):
 		return
-	var hr: Vector2 = FIRST_CUT_HEIGHT if surface == Surface.Type.ROUGH and t.first_cut_at(x, z) else HEIGHTS[surface]
-	var h := lerpf(hr.x, hr.y, size)
+	var first_cut := surface == Surface.Type.ROUGH and t.first_cut_at(x, z)
+	var hr: Vector2 = FIRST_CUT_HEIGHT if first_cut else HEIGHTS[surface]
+	var h := lerpf(hr.x, hr.y, size) * (1.0 if first_cut else edge_ramp(t, x, z, surface, yaw))
 	var w := 0.3 + size * 0.2
 	var c := t.ground_color_at(x, z)
 	if surface == Surface.Type.DEEP_ROUGH:
@@ -579,8 +588,9 @@ static func build_chunk(t: CourseTerrain, key: Vector2i, density: float, share :
 		var surface := t.surface_at(x, z)
 		if not HEIGHTS.has(surface) or Biome.is_bare(biome, surface) or (surface != Surface.Type.FAIRWAY and t.finish_at(x, z) != 0):
 			continue
-		var hr: Vector2 = FIRST_CUT_HEIGHT if surface == Surface.Type.ROUGH and t.first_cut_at(x, z) else HEIGHTS[surface]
-		var h := lerpf(hr.x, hr.y, size)
+		var first_cut := surface == Surface.Type.ROUGH and t.first_cut_at(x, z)
+		var hr: Vector2 = FIRST_CUT_HEIGHT if first_cut else HEIGHTS[surface]
+		var h := lerpf(hr.x, hr.y, size) * (1.0 if first_cut else edge_ramp(t, x, z, surface, yaw))
 		var w := 0.3 + size * 0.2
 		var c := t.ground_color_at(x, z)
 		if surface == Surface.Type.DEEP_ROUGH:
@@ -694,3 +704,22 @@ static func tuft_mesh() -> ArrayMesh:
 
 ## How far (m) a tuft's one-triangle blades are off its three-triangle ones.
 const TUFT_LOD_ERROR := 0.002
+
+
+## The share of its full height a `surface` tuft at (x, z) grows to beside
+## shorter ground (see EDGE_RAMP_M): 1 away from any. Deterministic, as the
+## builds that call it are.
+static func edge_ramp(t: CourseTerrain, x: float, z: float, surface: int, yaw: float) -> float:
+	for ring in EDGE_RAMP_M.size():
+		var r: float = EDGE_RAMP_M[ring]
+		for k in 3:
+			var a := yaw + k * TAU / 3.0 + ring * 0.5
+			var sx := x + cos(a) * r
+			var sz := z + sin(a) * r
+			var s := t.surface_at(sx, sz)
+			var shorter := s == Surface.Type.TEE or s == Surface.Type.FAIRWAY or s == Surface.Type.FRINGE or s == Surface.Type.GREEN
+			if s == Surface.Type.ROUGH:
+				shorter = surface == Surface.Type.DEEP_ROUGH or t.first_cut_at(sx, sz)
+			if shorter:
+				return EDGE_RAMP_SCALE[ring]
+	return 1.0
