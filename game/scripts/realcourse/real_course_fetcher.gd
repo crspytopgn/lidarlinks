@@ -79,7 +79,7 @@ const LAND_SAMPLES_PER_STEP := 8000
 ## Goes up whenever a build gives a better course (new detection, trees,
 ## walls...): courses built before it offer "Update" on the Courses page.
 ## Saved in each course's source as "builder" (RealCourseUpdate).
-const BUILDER_VERSION := 10  ## 5: big lakes as water, native grass from the photo; 6: seas under cliffs, scrub, ponds from the land cover, Ireland off England's lidar; 7: beaches, woods out of the tile ground; 8: lidar ground without faint grid lines; 9: tree heights v2, more photo services, dormant photos; 10: par 3 approaches, no made-up bunkers on bunkerless courses, lidar gaps joined, sparse lidar tiles, ponds round islands, big outlines kept whole, town-only search matches rejected
+const BUILDER_VERSION := 11  ## 5: big lakes as water, native grass from the photo; 6: seas under cliffs, scrub, ponds from the land cover, Ireland off England's lidar; 7: beaches, woods out of the tile ground; 8: lidar ground without faint grid lines; 9: tree heights v2, more photo services, dormant photos; 10: par 3 approaches, no made-up bunkers on bunkerless courses, lidar gaps joined, sparse lidar tiles, ponds round islands, big outlines kept whole, town-only search matches rejected; 11: tees traced from the photo
 ## How long a cached answer is trusted: a day for the search and the map
 ## (places and mapping change), a month for ground heights, lidar, photos
 ## and land cover (the ground doesn't). 404s are cached too: a tile service
@@ -106,6 +106,12 @@ var use_landscape := true
 ## Called with each HTTPRequest before it is sent (tools use it to set a
 ## proxy); empty in the game.
 var configure_request: Callable
+## The most golf courses the course map asks for in one view.
+const MAP_COURSES := 400
+## Milliseconds of work between drawn frames for this build: FRAME_BUDGET_MS
+## while the player watches it, less when it builds in the background
+## during a round (CourseBuilds), so the game keeps its frame rate.
+var frame_budget_ms := FRAME_BUDGET_MS
 ## Overpass servers, all asked at once (see _overpass).
 var servers: Array = OVERPASS.duplicate()
 ## Per-server limits, back-off and circuit breaker for every download.
@@ -309,7 +315,7 @@ func build(place: Dictionary) -> void:
 
 ## Lets a frame be drawn if this step has run for a while.
 func _breathe() -> void:
-	if Time.get_ticks_msec() - _last_yield >= FRAME_BUDGET_MS:
+	if Time.get_ticks_msec() - _last_yield >= frame_budget_ms:
 		await get_tree().process_frame
 		_last_yield = Time.get_ticks_msec()
 
@@ -746,6 +752,60 @@ static func overpass_query(s: float, w: float, n: float, e: float) -> String:
 		"way[\"building\"]%s;" % bb +
 		"way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track|footway|path|cycleway|bridleway)$\"]%s;" % bb +
 		");out geom;")
+
+
+## The golf courses mapped in a box, for the course map (CourseMap): places
+## build() takes, nearest the box's middle first, at most MAP_COURSES.
+## Empty if none; null if the map servers couldn't be reached.
+func courses_in(s: float, w: float, n: float, e: float) -> Variant:
+	var q := "[out:json][timeout:25];nwr[\"leisure\"=\"golf_course\"](%.5f,%.5f,%.5f,%.5f);out tags bb %d;" % [s, w, n, e, MAP_COURSES]
+	var data := await _overpass(q)
+	if not data.has("elements"):
+		return null
+	return map_courses(data, (s + n) * 0.5, (w + e) * 0.5)
+
+
+## The places in an Overpass answer of golf courses (see courses_in): each
+## with its name (or "Golf course"), its middle, its box (south, north,
+## west, east, as Nominatim gives them) and "golf" true.
+static func map_courses(data: Dictionary, mid_lat := 0.0, mid_lon := 0.0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for el: Variant in data.get("elements", []):
+		if not el is Dictionary:
+			continue
+		var tags: Dictionary = el.get("tags", {})
+		var lat := 0.0
+		var lon := 0.0
+		if el.has("center"):
+			lat = float(el["center"].get("lat", 0.0))
+			lon = float(el["center"].get("lon", 0.0))
+		elif el.has("lat"):
+			lat = float(el["lat"])
+			lon = float(el["lon"])
+		elif el.has("bounds"):
+			# (Overpass gives a way's box but not its middle with both asked.)
+			var bb: Dictionary = el["bounds"]
+			lat = (float(bb.get("minlat", 0.0)) + float(bb.get("maxlat", 0.0))) * 0.5
+			lon = (float(bb.get("minlon", 0.0)) + float(bb.get("maxlon", 0.0))) * 0.5
+		else:
+			continue
+		var box: Array = []
+		if el.has("bounds"):
+			var b: Dictionary = el["bounds"]
+			box = [float(b.get("minlat", lat)), float(b.get("maxlat", lat)), float(b.get("minlon", lon)), float(b.get("maxlon", lon))]
+		var name := str(tags.get("name", ""))
+		var town := str(tags.get("addr:city", tags.get("addr:town", "")))
+		out.append({
+			"name": name if not name.is_empty() else "Golf course",
+			"label": name + (", " + town if not town.is_empty() else "") if not name.is_empty() else "Golf course (no name on the map)",
+			"lat": lat,
+			"lon": lon,
+			"box": box,
+			"golf": not box.is_empty(),
+		})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return Vector2(float(a["lat"]) - mid_lat, float(a["lon"]) - mid_lon).length_squared() < Vector2(float(b["lat"]) - mid_lat, float(b["lon"]) - mid_lon).length_squared())
+	return out
 
 
 ## The places Nominatim finds for `q`; null if it couldn't be reached.

@@ -1,11 +1,12 @@
 class_name CourseDetector
 extends RefCounted
-## Finds a hole's real green and bunkers where the map doesn't have them,
-## for CourseGuesser:
+## Finds a hole's real green, tees and bunkers where the map doesn't have
+## them, for CourseGuesser:
 ##
 ## in the aerial photo, a green is the patch of evenly coloured mown grass
-## round the pin, a bunker a compact patch of bright sand cut into grass,
-## and a fairway the band of mown grass along the hole's line.
+## round the pin, a tee the same round a tee spot (and boxy: it must fill
+## most of its outline), a bunker a compact patch of bright sand cut into
+## grass, and a fairway the band of mown grass along the hole's line.
 ##
 ## Outlines come back as course points (x, z), simplified, ready for a
 ## CourseShape. An empty result means nothing convincing was found.
@@ -14,6 +15,12 @@ const GREEN_REACH := 26.0  ## metres from the pin a green may reach
 const GREEN_AREA := Vector2(150.0, 1200.0)  ## m2, smallest and largest
 const GREEN_STEP := 0.005  ## colour distances tried, in steps of this
 const GREEN_STEPS := 18
+const TEE_REACH := 16.0  ## metres from the tee spot a tee may reach
+const TEE_AREA := Vector2(25.0, 700.0)  ## m2, smallest and largest
+## The least share of its outline (convex hull) a tee's mown patch fills:
+## a tee box is a rectangle or a rounded pad, while grass that merely
+## matches the tee's colour (a fairway's corner, an apron) is ragged.
+const TEE_FILL := 0.7
 const SAND_AREA := Vector2(15.0, 600.0)  ## m2
 const SAND_THICK := 3.0  ## metres; thinner patches are paths and tracks
 const SAND_MAX_SIZE := 50.0  ## metres, longest side
@@ -55,17 +62,31 @@ static func _pt(photo: Image, area: Rect2, q: Vector2i) -> Vector2:
 ## leak out to GREEN_REACH (into the fringe and fairway, which are much
 ## the same colour). Empty if none fits.
 static func find_green(photo: Image, area: Rect2, pin: Vector2) -> PackedVector2Array:
+	return _find_mown(photo, area, pin, GREEN_REACH, GREEN_AREA, 0.0)
+
+
+## The tee round `spot` in the photo, as find_green does a green, within
+## TEE_REACH and TEE_AREA, and only if the patch is boxy (TEE_FILL). Empty if
+## none fits, and the tee is then drawn at a typical size.
+static func find_tee(photo: Image, area: Rect2, spot: Vector2) -> PackedVector2Array:
+	return _find_mown(photo, area, spot, TEE_REACH, TEE_AREA, TEE_FILL)
+
+
+## The patch of evenly coloured mown grass round `at`, with the loosest
+## colour match that doesn't leak out to `reach` metres, between
+## `sizes` m2, filling at least `fill` of its outline. Empty if none fits.
+static func _find_mown(photo: Image, area: Rect2, at: Vector2, reach_m: float, sizes: Vector2, fill: float) -> PackedVector2Array:
 	if photo == null:
 		return PackedVector2Array()
 	var res := _res(photo, area)
 	var px_area := res.x * res.y
-	var seed_px := _px(photo, area, pin)
+	var seed_px := _px(photo, area, at)
 	var w := photo.get_width()
 	var h := photo.get_height()
 	if seed_px.x < 1 or seed_px.y < 1 or seed_px.x >= w - 1 or seed_px.y >= h - 1:
 		return PackedVector2Array()
-	# The green's colour: the middle of the colours within 4 m of the pin
-	# (the pin may be mapped a little off, and the flag and cup aren't grass).
+	# The green's colour: the middle of the colours within 4 m of the spot
+	# (a pin may be mapped a little off, and the flag and cup aren't grass).
 	var rs: Array[float] = []
 	var gs: Array[float] = []
 	var bs: Array[float] = []
@@ -85,7 +106,7 @@ static func find_green(photo: Image, area: Rect2, pin: Vector2) -> PackedVector2
 	# Mown grass: green the strongest channel. Not on sand, water or a path.
 	if seed_col.g <= seed_col.r or seed_col.g <= seed_col.b or seed_col.get_luminance() < 0.12:
 		return PackedVector2Array()
-	var reach := ceili(GREEN_REACH / minf(res.x, res.y))
+	var reach := ceili(reach_m / minf(res.x, res.y))
 	var best := PackedVector2Array()
 	for k in range(3, GREEN_STEPS + 1):
 		var step := k * GREEN_STEP
@@ -94,11 +115,13 @@ static func find_green(photo: Image, area: Rect2, pin: Vector2) -> PackedVector2
 		var region := _grow(photo, _seed_ok(photo, seed_px, ok), reach, ok)
 		var cells: Array = region["cells"]
 		var size := cells.size() * px_area
-		# Leaking out into the fringe and fairway shows as reaching GREEN_REACH.
-		if int(region["edge"]) > 0 or size > GREEN_AREA.y:
+		# Leaking out into the fringe and fairway shows as reaching `reach`.
+		if int(region["edge"]) > 0 or size > sizes.y:
 			break
-		if size >= GREEN_AREA.x:
-			best = _outline(photo, area, cells)
+		if size >= sizes.x:
+			var ring := _outline(photo, area, cells)
+			if fill <= 0.0 or (ring.size() >= 3 and size >= absf(_area_of(ring)) * fill):
+				best = ring
 	return best
 
 

@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## - a green round the pin (about 500 to 650 m2 by par, longer along the
 ##   approach than across);
-## - a tee box at each tee;
+## - a tee box at each tee (the real one where the photo shows it);
 ## - on par 4s and 5s, a fairway from the landing area to the green, about
 ##   34 m wide, narrowing at its ends; on par 3s a short mown approach in
 ##   front of the green;
@@ -90,10 +90,23 @@ static func fill(c: DesignedCourse, seed_value := 1, photo: Image = null, detail
 			var b := green.bounds()
 			radius = (b.size.x + b.size.y) * 0.25
 
-		# Tees.
+		# Tees: the real ones in the photo (a close-up where one covers the
+		# tee), else a typical box.
 		var first_dir := (line[1] - line[0]).normalized()
 		for t in h.tees:
-			if _find(c, Surface.Type.TEE, t, 6.0) == null:
+			if _find(c, Surface.Type.TEE, t, 6.0) != null:
+				continue
+			var tee_photo := photo
+			var tee_area := c.area
+			for d in details:
+				if (d["area"] as Rect2).grow(-20.0).has_point(t):
+					tee_photo = d["image"]
+					tee_area = d["area"]
+					break
+			var ring := CourseDetector.find_tee(tee_photo, tee_area, t)
+			if ring.size() >= 3 and not _on_path(c, _ring_centre(ring)):
+				_add(c, added, CourseShape.new(Surface.Type.TEE, ring), true)
+			else:
 				_add(c, added, _box(Surface.Type.TEE, t, first_dir, TEE_HALF))
 
 		# Fairway: the real one in the photo, else a typical one.

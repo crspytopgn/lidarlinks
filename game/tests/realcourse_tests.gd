@@ -1110,6 +1110,30 @@ func _test_detector() -> void:
 	if rings.size() == 1:
 		var mid := CourseGuesser._ring_centre(rings[0])
 		check(mid.distance_to(Vector2(100 - 134, 100 - 103)) < 2.0, "the bunker by the track: %s" % mid)
+	# A tee box is found round its tee spot; a ragged patch of the same mown
+	# colour (a fairway's corner) is not taken for one.
+	var tees := Image.create(200, 200, false, Image.FORMAT_RGB8)
+	tees.fill(Color(0.3, 0.42, 0.2))
+	tees.fill_rect(Rect2i(90, 90, 10, 14), Color(0.36, 0.56, 0.24))
+	tees.fill_rect(Rect2i(30, 30, 14, 3), Color(0.36, 0.56, 0.24))
+	tees.fill_rect(Rect2i(30, 30, 3, 14), Color(0.36, 0.56, 0.24))
+	var tee_ring := CourseDetector.find_tee(tees, area, Vector2(100 - 95, 100 - 97))
+	var tee_m2 := absf(_ring_area_of(tee_ring)) if tee_ring.size() >= 3 else 0.0
+	check(tee_m2 > 110.0 and tee_m2 < 170.0, "the tee box is found in the photo (%.0f m2)" % tee_m2)
+	check(CourseDetector.find_tee(tees, area, Vector2(100 - 32, 100 - 32)).is_empty(), "a ragged mown patch isn't taken for a tee")
+	# The course map: the golf courses in an Overpass answer become places
+	# to build (a way's middle from its box), nearest the view's middle
+	# first; and the map's projection goes there and back.
+	var map_data := {"elements": [
+		{"type": "node", "id": 2, "lat": 50.0, "lon": 1.0, "tags": {}},
+		{"type": "way", "id": 1, "bounds": {"minlat": 56.34, "minlon": -2.82, "maxlat": 56.36, "maxlon": -2.80}, "tags": {"name": "Old Course", "addr:city": "St Andrews"}},
+	]}
+	var marked := RealCourseFetcher.map_courses(map_data, 56.3, -2.8)
+	check(marked.size() == 2 and str(marked[0]["name"]) == "Old Course" and marked[0]["golf"] and absf(float(marked[0]["lat"]) - 56.35) < 1e-6, "map courses: named course first, middle from its box")
+	check(marked.size() == 2 and not marked[1]["golf"] and str(marked[1]["name"]) == "Golf course", "map courses: an unnamed point course")
+	var px := CourseMap.world_of(51.5, -0.12, 12)
+	var back := CourseMap.lat_lon_of(px, 12)
+	check(absf(back.x - 51.5) < 1e-4 and absf(back.y + 0.12) < 1e-4, "the course map's projection goes there and back")
 	# A close-up round the green is used in place of the course photo.
 	var c3 := DesignedCourse.blank(Vector2(600, 600))
 	c3.holes.append(h)
