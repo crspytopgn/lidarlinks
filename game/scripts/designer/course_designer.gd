@@ -1222,30 +1222,25 @@ func _on_imported(text: String, file_name: String) -> void:
 	_set_status("Imported %s. Save it to keep it." % c.course_name)
 
 
-func _on_real_built(c: DesignedCourse, summary: Dictionary) -> void:
-	# The aerial photo is kept beside the course file, not in it.
-	RealCourseUpdate.keep_images(c, summary, c.save_path())
-	_photo_on = true
-	_set_course(c, "")
-	_unsaved = true
-	# Saved first, so the other courses can't take its file name.
-	var saved := _save()
-	# Other courses at the same club are saved beside it.
+func _on_real_built(c: DesignedCourse, summary: Dictionary, saved_at: String) -> void:
+	# The build queue (CourseBuilds) has saved it, with its photo beside it
+	# and the club's other courses next to it. Edits to another course
+	# aren't thrown away for it: it waits in Open instead.
 	var others: Array = summary.get("others", [])
-	for o: DesignedCourse in others:
-		# The photo covers the first course's area; another course shares it
-		# only if its area is the same.
-		if o.area == c.area:
-			for key in ["photo", "ground"]:
-				if c.source.has(key):
-					o.source[key] = c.source[key]
-		o.save_file(o.save_path())
+	var also := (" Also saved: %s (Open)." % ", ".join(others.map(func(o: DesignedCourse) -> String: return o.course_name))) if not others.is_empty() else ""
+	if _unsaved and course != null:
+		_set_status("%s is built and saved; open it from Open when you've saved this one.%s" % [c.course_name, also])
+		return
+	_photo_on = true
+	_set_course(c, saved_at)
+	last_path = saved_at
+	_unsaved = false
+	_show_update()
 	_set_status("Built %s: %d holes, %d areas, %d trees%s%s. %s" % [c.course_name, int(summary.get("holes", 0)),
 		int(summary.get("areas", 0)), int(summary.get("trees", 0)),
 		_filled_note(summary) + (", %d steep greens graded to hold a ball" % int(summary["greens_graded"]) if int(summary.get("greens_graded", 0)) > 0 else ""),
 		(", ground every %.1f m" % float(summary.get("metres_per_pixel", 0))) if summary.has("metres_per_pixel") else "",
-		_lidar_note(summary) + _missing_note(summary) + ("Saved; polish it here, then play it." if saved else "Save it to keep it.") +
-		(" Also saved: %s (Open)." % ", ".join(others.map(func(o: DesignedCourse) -> String: return o.course_name)) if not others.is_empty() else "")])
+		_lidar_note(summary) + _missing_note(summary) + "Saved; polish it here, then play it." + also])
 
 
 ## True when the course open is a saved real course, which Update can

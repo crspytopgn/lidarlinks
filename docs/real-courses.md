@@ -1,11 +1,23 @@
 # Real courses from open data
 
-The course designer can build a real golf course from its name. Press
-**Real course...** in the designer, type a club or course anywhere in the
-world (for example "St Andrews Old Course"), pick the right match, and the
-game fetches open map and elevation data, builds the course, saves it and
-opens it in the designer for polishing. It works the same on desktop and in
-the browser, needs no account or API key, and uses no Google data.
+The course designer can build any real golf course. Press **Real
+course...** in the designer, then find the club on the map (zoom in and
+every golf course OpenStreetMap has in view is marked; click one) or type
+its name (for example "St Andrews Old Course") and pick the right match.
+Press **Build course** and the game fetches open map and elevation data,
+builds the course and saves it to your courses. Builds run in the
+background (`CourseBuilds`): close the progress window with **Keep
+playing** and go and play, queue several, and a small note at the top of
+the screen says what is building and when each is ready. A course built
+from the designer's window opens there for polishing. It works the same on
+desktop and in the browser, needs no account or API key, and uses no Google
+data.
+
+The map's satellite tiles are Esri World Imagery, shown live with Esri's
+credit as the designer's satellite guide is, and never saved or traced. The
+courses on it come from one small Overpass query per view
+(`RealCourseFetcher.courses_in`), asked once the map shows about 40 km
+across or less (zoom 10) and has rested for 0.7 s.
 
 A course is only as complete as its map. Well-mapped courses (most famous
 ones and many clubs in the UK, Europe and the US) come in with every hole,
@@ -336,6 +348,11 @@ OpenStreetMap from the club's own published scorecard.
     pin (its colour the median within 4 m of the pin), with the loosest
     colour match that doesn't yet leak 26 m out (into the fringe and
     fairway), 150 to 1200 m2.
+  - **Tees in the photo:** the same round each mapped tee spot, reaching at
+    most 16 m out, 25 to 700 m2, and boxy: the patch must fill at least
+    70% of its outline, as a tee box or rounded pad does, while grass that
+    merely matches its colour (a fairway's corner, an apron) is ragged.
+    Otherwise the tee is drawn as a typical box.
   - **Bunkers in the photo:** compact patches of bright, whitish or pale
     yellow sand by the green and at the driving distance, 15 to 600 m2, at
     least 3 m wide in every direction, not on a mapped path (sandy
@@ -655,9 +672,13 @@ length, trees on its line, and the reach check of `reach_tests.gd`);
 
 The Web build has one thread, so a build runs between frames: downloads
 are awaited, and the slow steps (decoding lidar chunks, finding trees one
-surface chunk at a time) hand a frame back every 60 ms or between chunks.
-A progress window shows the current step and the time taken, with a Cancel
-button; a failure stays in that window until it is dismissed.
+surface chunk at a time) hand a frame back every 60 ms or between chunks
+while the progress window is open, and every 8 ms once it is closed and the
+build carries on in the background (`CourseBuilds.BACKGROUND_BUDGET_MS`),
+so a round being played keeps its frame rate. The progress window shows
+the current step and the time taken, with Keep playing and Cancel build; a
+failure stays in that window until it is dismissed (and shows in the note
+at the top of the screen if the window was closed).
 
 Phones and tablets (a touch screen in the browser, which includes iPads,
 whose Safari reports a Mac) build a lighter course: at most 2,500 trees
@@ -687,7 +708,7 @@ game/scripts/realcourse/
   aerial_photos.gd        AerialPhotos: the photo services, the course photo, trees from it
   land_cover.gd           LandCover: 10 m land cover, trees and ground colours from it
   course_guesser.gd       CourseGuesser: greens, tees, fairways and bunkers the map lacks
-  course_detector.gd      CourseDetector: real greens, fairways and bunkers in the photo
+  course_detector.gd      CourseDetector: real greens, tees, fairways and bunkers in the photo
   terrain_tiles.gd        TerrainTiles: which tiles, PNG decoding, height sampling
   real_course_builder.gd  RealCourseBuilder: OpenStreetMap data to a DesignedCourse
   course_playability.gd   CoursePlayability: greens that hold, level tees, smooth coarse ground
@@ -695,6 +716,8 @@ game/scripts/realcourse/
   real_course_fetcher.gd  RealCourseFetcher: the Nominatim, Overpass and tile requests
   net_door.gd             NetDoor: per-server limits, back-off and circuit breaker
   real_course_dialog.gd   RealCourseDialog: the designer's window
+  course_map.gd           CourseMap: the world map of courses in that window
+  course_builds.gd        CourseBuilds: the background build queue and its note
 game/tests/realcourse_tests.gd  checks on a made-up map (no network)
 ```
 
