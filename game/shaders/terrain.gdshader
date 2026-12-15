@@ -92,6 +92,9 @@ uniform ivec2 green_edge_origin = ivec2(0);
 uniform ivec2 green_edge_step = ivec2(0);
 uniform vec2 green_edge_texel = vec2(1.0);
 uniform float green_edge_range = 2.0;
+// The first cut's width round each fairway (DesignedTerrain.FIRST_CUT_WIDTH;
+// 0 where there is none): its outer edge is drawn from the fairway's line.
+uniform float first_cut_width = 0.0;
 // The fairways' and fringes' edge block (DesignedTerrain EDGE_BLOCKS' third),
 // placed on its own where there was room, at its own texel size.
 uniform bool fairway_edge = false;
@@ -272,6 +275,13 @@ float fairway_edge_smooth(vec2 p) {
 	return (sum * 2.0 - 1.0) * green_edge_range;
 }
 
+// The surface code (low four bits) of the splat texel nearest p.
+int splat_code_at(vec2 p) {
+	ivec2 size = splat_codes.x > 0 ? splat_codes : textureSize(splat_tex, 0);
+	vec2 q = (p - splat_origin) / splat_size * vec2(size) - 0.5;
+	return int(texelFetch(splat_tex, clamp(ivec2(floor(q + 0.5)), ivec2(0), size - 1), 0).r * 255.0 + 0.5) & 15;
+}
+
 // `green` is the share of green and of tee in the blend; `deep` the deep rough's.
 void splat_at(vec2 p, out vec3 col, out vec2 w, out float mown, out float stripe_m, out float cut, out vec2 green, out float deep, out float bare, out vec3 fin, out float tint, out mat4 grp, out bool at_edge) {
 	ivec2 size = splat_codes.x > 0 ? splat_codes : textureSize(splat_tex, 0);
@@ -394,10 +404,22 @@ vec4 two_scale_patched(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, float tpatch, b
 
 // A height map's read in the same patches, so the relief and cavities
 // stay under the blades they belong to.
+// The turf's height (relief) at uv with only its fine detail kept: the
+// blades and clumps a few centimetres across. The scans also carry slow
+// swells a tile wide (grass_height: a quarter of its contrast), and every
+// 2.5 m tile repeated them, so cut turf showed a lattice of dark blotches
+// from above and in the distance (2026-12-15). Each read has the tile's
+// own blur (a mip a 32nd of the tile across, about 8 cm) taken off, so
+// the result is zero on average and has no shape bigger than a clump.
+float height_fine(sampler2D tex, vec2 uv, vec2 dx, vec2 dy) {
+	float lod = log2(max(float(textureSize(tex, 0).x) / 32.0, 1.0));
+	return textureGrad(tex, uv, dx, dy).r - textureLod(tex, uv, lod).r;
+}
+
 float height_patched(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, float tpatch) {
-	float h = textureGrad(tex, uv, dx, dy).r;
+	float h = height_fine(tex, uv, dx, dy);
 	if (tpatch > 0.001) {
-		h = mix(h, textureGrad(tex, -uv * PATCH_SCALE + PATCH_SHIFT, -dx * PATCH_SCALE, -dy * PATCH_SCALE).r, tpatch);
+		h = mix(h, height_fine(tex, -uv * PATCH_SCALE + PATCH_SHIFT, -dx * PATCH_SCALE, -dy * PATCH_SCALE), tpatch);
 	}
 	return h;
 }
@@ -485,23 +507,65 @@ void fragment() {
 		// outside their edge band the codes drew it instead, as a saw-tooth
 		// of steps along a straight fairway edge (2026-12-14). So wherever
 		// the cheap bilinear distance says the line is near.
+		// Round greens and tees (within the baked range of their outline)
+		// the fringe ring and collar meet the line: there it keeps to the
+		// codes' edge band and their own blend, as before, which drew
+		// that ring cleanly; the reading across the line below scalloped it.
+		bool near_green = baked && baked_edge(p, 0) > 0.05 - green_edge_range;
 		if (baked && fairway_edge && m_share + u_share > 0.0
-				&& (at_edge || abs(baked_edge(p, 2)) < FAIRWAY_LINE_REACH)) {
+				&& (at_edge || (!near_green && abs(baked_edge(p, 2)) < max(FAIRWAY_LINE_REACH, first_cut_width + 1.0)))) {
 			float fw_d = fairway_edge_smooth(p) + (value_noise(p * 0.3 + vec2(7.0, 3.0)) - 0.5) * 0.35;
 			float fw_line = smoothstep(-aa_edge * 2.0, aa_edge * 2.0, fw_d);
 			float total = m_share + u_share;
-			bool lone_u = u_share < 0.001;
-			vec3 u_col = lone_u ? surface_colors[9] : grp[2].rgb / u_share;
-			vec4 u_aux = lone_u ? vec4(surface_cut[9], surface_mown[9], surface_weights[9]) : grp[3] / u_share;
-			bool lone_m = m_share < 0.001;
-			vec3 m_col = lone_m ? surface_colors[1] : grp[0].rgb / m_share;
-			vec4 m_aux = lone_m ? vec4(surface_cut[1], surface_mown[1], surface_weights[1]) : grp[1] / m_share;
+			// Each side's surface is read from the codes across the line
+			// (along the distance's slope, a metre past it), not from the
+			// codes' own blend round p: that blend follows their 0.5 m steps,
+			// and a fixed stand-in (first cut, fairway) where they held one
+			// side differed from the real neighbour, so every edge of the
+			// codes' band showed as a hard step: square patches along the
+			// fairway (2026-12-15).
+			vec2 g = vec2(baked_edge(p + vec2(0.5, 0.0), 2) - baked_edge(p - vec2(0.5, 0.0), 2),
+				baked_edge(p + vec2(0.0, 0.5), 2) - baked_edge(p - vec2(0.0, 0.5), 2));
+			vec2 inward = dot(g, g) > 1e-8 ? normalize(g) : vec2(0.0);
+			int m_s = splat_code_at(p + inward * (max(-fw_d, 0.0) + 1.0));
+			// (Across the line may be a green's collar or a path: then the
+			// codes' own blend round p, or the fairway.)
+			bool m_read = !near_green && (m_s == 1 || m_s == 2);
+			// The first cut is a ring of first_cut_width round the fairway:
+			// its outer edge is the same line moved out, where the middle of
+			// the ring is first cut in the codes (not round cart paths, which
+			// the fairway's line also goes round).
+			bool ring = first_cut_width > 0.0 && !near_green
+				&& splat_code_at(p - inward * (fw_d + first_cut_width * 0.5)) == 9;
+			float out_d = fw_d + (ring ? first_cut_width : 0.0);
+			int u_s = splat_code_at(p - inward * (max(out_d, 0.0) + 1.0));
+			bool u_read = !near_green && (u_s == 4 || u_s == 5 || u_s == 8 || u_s == 9);
+			if (!u_read) {
+				u_s = near_green ? 9 : 4;
+			}
+			if (!m_read) {
+				m_s = 1;
+			}
+			float fc = ring ? smoothstep(-aa_edge * 2.0, aa_edge * 2.0, out_d) : 0.0;
+			bool u_blend = !u_read && u_share > 0.001;
+			bool m_blend = !m_read && m_share > 0.001;
+			vec3 u_col = mix(u_blend ? grp[2].rgb / u_share : surface_colors[u_s], surface_colors[9], fc);
+			vec4 u_aux = mix(u_blend ? grp[3] / u_share : vec4(surface_cut[u_s], surface_mown[u_s], surface_weights[u_s]),
+				vec4(surface_cut[9], surface_mown[9], surface_weights[9]), fc);
+			vec3 m_col = m_blend ? grp[0].rgb / m_share : surface_colors[m_s];
+			vec4 m_aux = m_blend ? grp[1] / m_share : vec4(surface_cut[m_s], surface_mown[m_s], surface_weights[m_s]);
 			float m_new = total * fw_line;
 			float u_new = total - m_new;
 			crisp += m_col * m_new + u_col * u_new - grp[0].rgb - grp[2].rgb;
 			cut += m_aux.x * m_new + u_aux.x * u_new - grp[1].x - grp[3].x;
 			mown += m_aux.y * m_new + u_aux.y * u_new - grp[1].y - grp[3].y;
 			w += m_aux.zw * m_new + u_aux.zw * u_new - grp[1].zw - grp[3].zw;
+			// The photo tint's share too (it differs by surface), or the codes'
+			// steps showed through it.
+			tint = tint * (1.0 - total) + surface_tint[m_s] * m_new + mix(surface_tint[u_s], surface_tint[9], fc) * u_new;
+			// And the mown share that darkens and clips the cut turf (MOWN_CLIP)
+			// follows the line, not the codes' steps.
+			mown_here = clamp(mown, 0.0, 1.0);
 		}
 		// The green's edge is a mown line too: crisp, like the bunker's,
 		// so the darker collar reads as a clean ring round it.
@@ -616,10 +680,10 @@ void fragment() {
 			// (Each surface's maps are read only where it has a share.)
 			float h = 0.0;
 			if (w_grass > 0.0) {
-				h += w_grass * (height_patched(grass_height, uv, uv_dx, uv_dy, tpatch) - grass_height_mean);
+				h += w_grass * (height_patched(grass_height, uv, uv_dx, uv_dy, tpatch));
 			}
 			if (w_rough > 0.0) {
-				h += w_rough * (height_patched(rough_height, uv, uv_dx, uv_dy, tpatch) - rough_height_mean);
+				h += w_rough * (height_patched(rough_height, uv, uv_dx, uv_dy, tpatch));
 			}
 			// Greens and tees are cut to a few millimetres: little relief.
 			float near_relief = (1.0 - smoothstep(10.0, 35.0, dist)) * (1.0 - 0.75 * cut);
@@ -627,10 +691,10 @@ void fragment() {
 			uv -= view.xz / max(view.y, 0.3) * (relief_metres / texture_metres) * h * near_relief;
 			h = 0.0;
 			if (w_grass > 0.0) {
-				h += w_grass * (height_patched(grass_height, uv, uv_dx, uv_dy, tpatch) - grass_height_mean);
+				h += w_grass * (height_patched(grass_height, uv, uv_dx, uv_dy, tpatch));
 			}
 			if (w_rough > 0.0) {
-				h += w_rough * (height_patched(rough_height, uv, uv_dx, uv_dy, tpatch) - rough_height_mean);
+				h += w_rough * (height_patched(rough_height, uv, uv_dx, uv_dy, tpatch));
 			}
 			shade_relief = mix(1.0, clamp(1.0 + h * 2.0 * cavity, 0.3, 1.4), turf * (1.0 - smoothstep(25.0, 110.0, dist)) * (1.0 - 0.7 * cut));
 		}

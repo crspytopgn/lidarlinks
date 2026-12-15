@@ -38,7 +38,7 @@ const COLLAR_COLOR := Color(0.255, 0.465, 0.165)
 ## EDGE_BLOCKS order: the 0.5 m codes alone draw them as a row of
 ## scallops, and real ones are cut in one clean line.
 const GREEN_EDGE_RES := 1.0
-const GREEN_EDGE_RANGE := 2.0
+const GREEN_EDGE_RANGE := 3.5
 ## Greens and tees share a block (they are never within a few metres of
 ## each other, and the shader tells them apart by the surface codes round
 ## the line), so the splat stays as small as it was with greens alone: two
@@ -792,6 +792,7 @@ func _update_splat() -> void:
 		_material.set_shader_parameter("green_edge_step", step)
 		_material.set_shader_parameter("green_edge_texel", GREEN_EDGE_RES * Vector2(_edge_w, _edge_img.get_height()) / Vector2(block))
 		_material.set_shader_parameter("green_edge_range", GREEN_EDGE_RANGE)
+		_material.set_shader_parameter("first_cut_width", FIRST_CUT_WIDTH)
 		_material.set_shader_parameter("fairway_edge", fw_size.x > 0)
 	if _splat == null or _splat.get_size() != Vector2(img.get_size()):
 		_splat = ImageTexture.create_from_image(img)
