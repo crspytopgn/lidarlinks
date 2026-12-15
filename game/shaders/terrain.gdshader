@@ -585,20 +585,70 @@ void fragment() {
 		// cells drew it as a wavy, scalloped line), only where the raster
 		// has sand near (water painted over a bunker stays water).
 		float sand_d = baked ? baked_edge(p, 1) : 0.0;
-		sand = baked ? (w.y > 0.0 ? smoothstep(-aa_edge, aa_edge, sand_d) : 0.0) : smoothstep(0.5 - aa_edge, 0.5 + aa_edge, w.y);
 		// The turf lip: a band of shaded turf half a metre wide along the
 		// line, from the same distance (or the raster's blend), not the 2 m
 		// mesh, whose triangles drew it as a row of dark teeth.
 		// (From the distance alone: gated by the codes' sand share, it was
 		// cut off in steps where that share ran out half a metre out.)
 		lip_w = baked ? clamp(1.0 + sand_d / 0.5, 0.0, 1.0) * step(sand_d, 0.5) : w.y;
-		// The blended colour carries a share of sand wherever the raster
-		// has any nearby, which drew a pale, torn fringe out into the
-		// turf: take that share out and put the sand back by the line
-		// (rough where the blend is all sand but the line says turf).
-		vec3 turf = max(crisp - sand_vertex * w.y, vec3(0.0)) / max(1.0 - w.y, 0.05);
-		turf = mix(turf, surface_colors[4], smoothstep(0.85, 0.98, w.y));
-		crisp = mix(turf, sand_vertex, sand);
+		if (baked) {
+			// The way into the bunker, along the distance's slope; only
+			// read where a probe across the line needs it.
+			bool lone_side = w.y > 0.85;
+			bool outside_codes = w.y <= 0.0 && sand_d > -aa_edge;
+			vec2 inward = vec2(0.0);
+			if (lone_side || outside_codes) {
+				vec2 g = vec2(baked_edge(p + vec2(0.5, 0.0), 1) - baked_edge(p - vec2(0.5, 0.0), 1),
+					baked_edge(p + vec2(0.0, 0.5), 1) - baked_edge(p - vec2(0.0, 0.5), 1));
+				inward = dot(g, g) > 1e-8 ? normalize(g) : vec2(0.0);
+			}
+			// Sand only where the codes have the bunker: near the line, or
+			// just across it (water painted over a bunker stays water).
+			bool sand_ok = w.y > 0.0 || (outside_codes && splat_code_at(p + inward * (max(-sand_d, 0.0) + 0.75)) == 6);
+			sand = sand_ok ? smoothstep(-aa_edge, aa_edge, sand_d) : 0.0;
+			// Every share of the codes' blend is dealt out again by the
+			// line, not the colour alone: the rough's share (rough texture),
+			// the mown share (stripes, MOWN_CLIP), the cut, the photo tint,
+			// the deep rough and bare ground all followed the 0.5 m codes
+			// round the bunker, and drew its edge as a staircase of square
+			// steps and notches (2026-12-15). The turf side is the blend
+			// without its sand; where the blend is nearly all sand but the
+			// line says turf, the turf's surface is read a little way out
+			// across the line (rough if that is sand or water too).
+			if (w.y > 0.0 || sand > 0.0) {
+				float rest = max(1.0 - w.y, 0.02);
+				float lone = smoothstep(0.85, 0.98, w.y);
+				int o = 4;
+				if (lone > 0.0) {
+					int q = splat_code_at(p - inward * (max(sand_d, 0.0) + 0.75));
+					o = q == 6 || q == 7 ? 4 : q;
+				}
+				vec3 t_col = mix(max(crisp - surface_colors[6] * w.y, vec3(0.0)) / rest, surface_colors[o], lone);
+				float t_cut = mix(max(cut - surface_cut[6] * w.y, 0.0) / rest, surface_cut[o], lone);
+				float t_mown = mix(max(mown - surface_mown[6] * w.y, 0.0) / rest, surface_mown[o], lone);
+				float t_tint = mix(max(tint - surface_tint[6] * w.y, 0.0) / rest, surface_tint[o], lone);
+				vec2 t_w = mix(max(w - surface_weights[6] * w.y, vec2(0.0)) / rest, surface_weights[o], lone);
+				float t_deep = mix(deep_rough / rest, o == 5 ? 1.0 : 0.0, lone);
+				float t_bare = mix(max(bare - surface_bare[6] * w.y, 0.0) / rest, surface_bare[o], lone);
+				crisp = mix(t_col, sand_vertex, sand);
+				cut = mix(t_cut, surface_cut[6], sand);
+				mown = mix(t_mown, surface_mown[6], sand);
+				tint = mix(t_tint, surface_tint[6], sand);
+				w = mix(t_w, surface_weights[6], sand);
+				deep_rough = t_deep * (1.0 - sand);
+				bare = mix(t_bare, surface_bare[6], sand);
+				mown_here = clamp(mown, 0.0, 1.0);
+			}
+		} else {
+			sand = smoothstep(0.5 - aa_edge, 0.5 + aa_edge, w.y);
+			// The blended colour carries a share of sand wherever the raster
+			// has any nearby, which drew a pale, torn fringe out into the
+			// turf: take that share out and put the sand back by the line
+			// (rough where the blend is all sand but the line says turf).
+			vec3 turf = max(crisp - sand_vertex * w.y, vec3(0.0)) / max(1.0 - w.y, 0.05);
+			turf = mix(turf, surface_colors[4], smoothstep(0.85, 0.98, w.y));
+			crisp = mix(turf, sand_vertex, sand);
+		}
 		// The photo's tint, as DesignedTerrain._photo_tinted does it, here
 		// per pixel: toward the photo's colour at about the surface's own
 		// brightness, by the surface's share.
